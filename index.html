@@ -1,0 +1,101 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IPv6 检测 · 交互预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse,#f5faff,#deebfb);min-height:100svh;display:grid;place-items:center;font:15px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#0b1428;padding:24px 10px}
+main{width:min(440px,100%);background:#fbfcff;border:1px solid #bccce1;border-radius:20px;box-shadow:0 15px 38px #233f632e;overflow:hidden;text-align:center;--tone:#ff9020;--light:#ffda99;--shade:#ff7820}
+.off{--tone:#21cb50;--light:#9fffb0;--shade:#12ad40}
+header,section,summary{display:flex;align-items:center}header{height:49px;justify-content:center;background:linear-gradient(#fafbff,#eff2f8);border-bottom:1px solid #d5dce7;font-size:18px;font-weight:600;position:relative}
+header:before{content:'';position:absolute;left:17px;background:#ff6058;width:13px;height:13px;border-radius:50%;box-shadow:23px 0 #ffbd2e,46px 0 #28c940}
+button{cursor:pointer;color:#0063ff;border:0;background:none;font:inherit;padding:0}button:hover{filter:brightness(.87)}#help{position:absolute;right:18px;border-radius:100%;width:23px;height:23px;border:2px solid #636975;color:#636975;font:bold 16px Arial}
+figure{margin:10px auto 0;width:165px;height:165px;display:grid;place-items:center;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--tone) 24%,transparent),transparent);border:1px solid color-mix(in srgb,var(--tone) 12%,transparent);position:relative}
+figure:before{content:'';position:absolute;inset:13px;border-radius:50%;border:1px solid color-mix(in srgb,var(--tone) 26%,transparent)}
+figure svg{width:100px;filter:drop-shadow(0 8px 8px color-mix(in srgb,var(--tone) 38%,transparent))}
+h1{font-size:29px;line-height:1.3;margin:0}p{color:#585e6a;line-height:1.55;margin:8px 14px 21px}#action{background:#0063ff;border:1.5px solid #0063ff;color:white;width:82%;height:44px;font-weight:600;font-size:19px;border-radius:11px}.off #action{background:white;color:#0063ff}
+section{justify-content:space-between;margin:34px 24px 13px;font-size:17px}#monitor{display:flex;align-items:center;gap:8px;font-size:13px;color:#526176;font-weight:500}
+#monitor::before{content:"";width:8px;height:8px;border-radius:50%;background:#21b76a;box-shadow:0 0 0 3px #21b76a18}
+#monitor.busy::before{background:#2675ff;box-shadow:0 0 0 3px #2675ff18}
+article{margin:0 18px;border:1px solid #c5cedd;border-radius:10px;background:white;padding:0 8px}
+summary{cursor:pointer;list-style:none;height:42px;padding:0 12px;gap:15px;font-weight:500}summary::-webkit-details-marker{display:none}details+details{border-top:1px solid #dae0eb}summary svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}summary span{margin-left:auto;width:122px;color:#585e6a;text-align:left;font-weight:400}span:before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:#adb1b9;margin-right:10px}#status:before{background:var(--tone)}summary:after{content:'';width:7px;height:7px;border-top:1.5px solid #565c66;border-right:1.5px solid #565c66;transform:rotate(45deg)}[open] summary:after{transform:rotate(135deg)}details div{font-size:13px;padding:0 5px 12px;color:#53617a}footer{font-size:12px;color:#64748b;padding:13px}dialog{width:min(340px,90%);border:none;border-radius:18px;text-align:center;color:inherit}dialog::backdrop{background:#12233f50}
+@media(max-width:430px){summary{gap:8px;padding:0 4px}summary span{width:102px}body{font-size:14px}h1{font-size:24px}article{margin:0 10px}}
+#note,footer{text-wrap:balance}
+:lang(en) summary{font-size:14px;gap:8px;padding:0 5px}
+:lang(en) summary span{width:125px;flex-shrink:0}
+:lang(en) h1{font-size:26px}
+@media(max-width:400px){
+ html:lang(en) summary{height:auto;min-height:52px;display:grid;grid-template-columns:22px 1fr 10px;gap:2px 8px;text-align:left;padding:6px}
+ html:lang(en) summary svg,html:lang(en) summary:after{grid-row:1/3}
+ html:lang(en) summary:after{grid-column:3}
+ html:lang(en) summary span{grid-column:2;margin:0;font-size:13px}
+ html:lang(en) section{font-size:15px;margin-inline:15px}
+}
+i[data-en]{font-style:normal}
+</style>
+<main><header><b data-en="IPv6 Check">IPv6 检测</b><button id="help" aria-label="帮助">?</button></header>
+<figure><svg viewBox="0 0 100 112" aria-hidden="true"><defs><radialGradient id="glass" cx=".58" cy=".56" r=".56"><stop stop-color="var(--shade)"/><stop offset=".53" stop-color="var(--tone)"/><stop offset=".89" stop-color="var(--light)"/><stop offset="1" stop-color="var(--tone)"/></radialGradient></defs>
+<path fill="url(#glass)" stroke="white" stroke-width="2" d="M45 6Q50 2 55 6Q72 19 91 22Q96 23 96 30Q96 86 54 106Q50 108 46 106Q4 86 4 30Q4 23 9 22Q28 19 45 6Z"/><path fill="#ffffff40" d="M10 29Q33 24 50 10L73 24Q31 24 14 60Z"/><path id="mark" stroke="white" stroke-width="9" stroke-linecap="round" fill="none" d="M50 38v21m0 14v1"/></svg></figure>
+<h1 aria-live="polite">检测到公网 IPv6</h1><p id="note">使用飞连VPN时，IPv6地址不在公司IP白名单内。<br>请关闭IPv6使用。</p>
+<button id="action">一键关闭 IPv6</button>
+<section><strong><i data-en="Network adapters">网卡详情</i></strong><output id="monitor" aria-live="polite"></output></section>
+<article>
+<details><summary><svg viewBox="0 0 24 24"><path d="M1 8Q12 -1 23 8M5 13Q12 6 19 13M9 17Q12 14 15 17M11 20h2" stroke-width="3"/></svg>Wi-Fi<span id="status">公网 IPv6</span></summary><div id="address">en0 · 示例地址 2001:db8:1::28</div></details>
+<details><summary><svg viewBox="0 0 24 24"><path d="M2 4h20v14h-6v3H8v-3H2ZM7 14v4m5-4v4m5-4v4"/></svg><i data-en="Ethernet">以太网</i><span><i data-en="Disconnected">未连接</i></span></summary><div><i data-en="en5 · No IPv6 address">en5 · 暂无 IPv6 地址</i></div></details>
+<details><summary><svg viewBox="0 0 24 24"><path d="M15 2 5 14h7l-3 8 10-13h-7Z"/></svg><i data-en="Thunderbolt Bridge">雷雳网桥</i><span><i data-en="Link-local only">仅本地链路</i></span></summary><div><i data-en="bridge0 · Example: fe80::a2%bridge0">bridge0 · 示例地址 fe80::a2%bridge0</i></div></details>
+</article><footer><i data-en="Preview only · Sample data, no changes to network settings">交互预览 · 仅使用示例数据，不修改网络设置</i></footer></main>
+<dialog><strong><i data-en="About IPv6 Check">关于 IPv6 检测</i></strong><p><i data-en="A public IPv6 address alone does not confirm an IP leak. This preview simulates disabling IPv6 on Wi-Fi only. Restore returns Wi-Fi to its previous settings.">检测到公网地址并不能确认 IP 已泄露。此示例仅模拟关闭 Wi-Fi 的 IPv6，保留其他网卡设置。恢复后，Wi-Fi 将回到原配置。</i></p><form method="dialog"><button><i data-en="Got it">知道了</i></button></form></dialog>
+<script>
+const get=s=>document.querySelector(s)
+const labels=document.querySelectorAll('[data-en]')
+for(const el of labels) el.dataset.zh=el.textContent
+const initial={}
+for(const selector of ['title','h1','#action','#status','#address']){
+ initial[selector]=get(selector).textContent
+}
+const warning=get('#note').innerText
+let off=false, timer
+function render(){
+ const lang=navigator.languages?.[0] || navigator.language || 'en'
+ const zh=/^zh(-|$)/i.test(lang)
+ document.documentElement.lang=zh?'zh-CN':'en'
+ for(const el of labels) el.textContent=zh?el.dataset.zh:el.dataset.en
+ const tr=(cn,en)=>zh?cn:en
+ document.title=tr(initial.title,'IPv6 Check · Interactive preview')
+ get('#help').setAttribute('aria-label',tr('帮助','Help'))
+ get('main').classList.toggle('off',off)
+ get('h1').textContent=off?tr('Wi-Fi 的 IPv6 已关闭','IPv6 is off for Wi-Fi'):tr(initial.h1,'Public IPv6 detected')
+ get('#note').innerText=off?
+   tr('已保存原有网络配置，可随时恢复。','Your previous settings are saved. You can restore them at any time.'):
+   tr(warning,"IPv6 addresses are not on the company’s IP allowlist.\nPlease disable IPv6 when using Feilian VPN.")
+ get('#action').textContent=off?tr('↶  一键恢复 IPv6','↶  Restore IPv6'):tr(initial['#action'],'Disable IPv6')
+ get('#status').textContent=off?tr('已关闭','Disabled'):tr(initial['#status'],'Public IPv6')
+ get('#address').textContent=off?tr('en0 · 原配置为自动获取','en0 · Previous setting: Automatic'):tr(initial['#address'],'en0 · Example: 2001:db8:1::28')
+ get('#mark').setAttribute('d',off?'M29 56l14 14 29-31':'M50 38v21m0 14v1')
+ updateMonitor()
+}
+function updateMonitor(){
+ const zh=document.documentElement.lang==='zh-CN'
+ const monitor=get('#monitor')
+ monitor.classList.toggle('busy',Boolean(timer))
+ monitor.textContent=timer?(zh?'自动检测中…':'Checking…'):(zh?'自动监测中':'Monitoring')
+}
+// Preview only. Browser events simulate native interface change notifications.
+function previewCheck(){
+ clearTimeout(timer)
+ timer=setTimeout(()=>{
+   timer=undefined
+   updateMonitor()
+ },750)
+ updateMonitor()
+}
+get('#help').onclick=()=>get('dialog').showModal()
+get('#action').onclick=()=>{
+ off=!off
+ render()
+ previewCheck()
+}
+window.addEventListener('languagechange',render)
+for(const event of ['online','offline','pageshow']) window.addEventListener(event,previewCheck)
+navigator.connection?.addEventListener?.('change',previewCheck)
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden) previewCheck()
+})
+render()
+</script></html>
