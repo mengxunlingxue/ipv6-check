@@ -1,0 +1,28 @@
+name: Windows portable
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Windows/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and run read-only tests
+        shell: powershell
+        run: ./Windows/build.ps1 -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPv6Check-Windows
+          path: dist/windows/IPv6Check.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-previews
+          path: dist/windows/preview-*.png
