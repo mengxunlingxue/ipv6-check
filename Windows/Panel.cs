@@ -26,7 +26,7 @@ internal sealed class PanelForm : Form
     readonly Timer updateTimer = new Timer { Interval=86400000 };
     Guid? expanded;
     string discovered;
-    bool dark;
+    bool dark, feedbackError;
     Color surface, border, hover, subdued;
     Color ink = Color.FromArgb(25,40,62), muted = Color.FromArgb(78,96,117);
     Color blue = Color.FromArgb(25,101,224), green = Color.FromArgb(6,144,104), orange = Color.FromArgb(199,93,9);
@@ -94,7 +94,7 @@ internal sealed class PanelForm : Form
         title.ForeColor=section.ForeColor=list.ForeColor=ink;
         note.ForeColor=hint.ForeColor=empty.ForeColor=selectedInfo.ForeColor=muted;
         release.LinkColor=release.ActiveLinkColor=release.VisitedLinkColor=dark ? Color.LightSkyBlue : blue;
-        feedback.ForeColor=changing ? muted : green;
+        feedback.ForeColor=changing ? muted : feedbackError ? orange : green;
         if(IsHandleCreated) {
             int value=dark?1:0;
             if(DwmSetWindowAttribute(Handle,20,ref value,4)!=0) DwmSetWindowAttribute(Handle,19,ref value,4);
@@ -368,7 +368,8 @@ internal sealed class PanelForm : Form
     }
     void Render() {
         SuspendLayout();
-        if(AutoScroll) AutoScrollPosition=Point.Empty;
+        int offset=AutoScroll ? -AutoScrollPosition.Y : 0;
+        if(offset>0) AutoScrollPosition=Point.Empty;
         warning=rows.Any(r=>r.Global);
         bool restore=saved.Count>0;
         bool verified=restore && saved.All(id=>rows.Any(r=>r.Id==id && r.Enabled==false));
@@ -488,12 +489,14 @@ internal sealed class PanelForm : Form
             var work=Screen.FromControl(this).WorkingArea;
             if (Bottom>work.Bottom) Top=Math.Max(work.Top,work.Bottom-Height);
         }
-        ResumeLayout(false);
+        ResumeLayout(true);
+        if(scroll && offset>0) AutoScrollPosition=new Point(0,offset);
         Invalidate(true);
     }
 
     async Task RefreshRows() {
         if (busy) { pending=true; return; }
+        timer.Stop();
         busy=true;
         monitor.Text=T("检测中","Checking");
         individual.Enabled=false;
@@ -526,7 +529,7 @@ internal sealed class PanelForm : Form
         else timer.Interval=850;
     }
     async Task Toggle(bool quit, bool enableAll=false, Adapter single=null) {
-        if (busy || preview || failed || initial) return;
+        if (busy || preview || initial || (failed && !quit)) return;
         bool restore=single==null && !enableAll && saved.Count>0;
         var ids=single!=null ? new HashSet<Guid>{single.Id} : enableAll ? Network.Disabled(rows) :
             restore ? new HashSet<Guid>(saved) : Network.Targets(rows);
@@ -559,6 +562,12 @@ internal sealed class PanelForm : Form
         }
         pulse.Stop();
         changing=busy=false;
+        feedbackError=error!=null;
+        if(feedbackError) {
+            // Keep actions blocked until a fresh scan resolves any partial update.
+            failed=true;
+            try { saved=Network.Saved(); } catch(Exception ex) { Diagnostics.Log("recovery.read",ex.HResult); }
+        }
         feedback.ForeColor=error==null ? green : orange;
         feedback.Text=error ?? (restore ? T("已恢复 IPv6","IPv6 restored") : enableAll ? T("已开启 IPv6","IPv6 enabled") : T("已关闭 IPv6","IPv6 disabled"));
         if(single!=null && error==null) feedback.Text=single.Name+" · "+feedback.Text;
@@ -566,7 +575,7 @@ internal sealed class PanelForm : Form
         Render();
         feedbackTimer.Start();
         if(error==null && quit && saved.Count==0) { exiting=true; Close(); return; }
-        if(error!=null || pending) { pending=false; Schedule(); }
+        if(error!=null || pending) { pending=false; timer.Interval=850; Schedule(); }
     }
     void OnClosing(object sender, FormClosingEventArgs e) {
         if (exiting || e.CloseReason==CloseReason.WindowsShutDown) return;
@@ -581,6 +590,16 @@ internal sealed class PanelForm : Form
             if (busy) MessageBox.Show(this,T("检测中，请稍后再试。","A check is running. Please try again shortly."),Text);
             else BeginInvoke((Action)(async ()=>await Toggle(true)));
         }
+    }
+    public void PreviewProgress(List<Adapter> sample, string file) {
+        if(!preview) throw new InvalidOperationException();
+        expanded=sample[0].Id;
+        changing=busy=true;
+        feedback.Text=T("正在关闭并验证…","Disabling and verifying…");
+        Palette(true);
+        Preview(sample,file);
+        if(individual.Enabled || action.Enabled || enable.Enabled || !feedback.Visible)
+            throw new InvalidOperationException("Controls must stay locked while applying");
     }
     public void PreviewDetail(List<Adapter> sample, string file, bool updating=false) {
         expanded=sample[0].Id;
@@ -602,7 +621,7 @@ internal sealed class PanelForm : Form
         bool expectAction=sample!=null && (recorded.Length>0 || sample.Any(r=>r.Eligible));
         bool expectEnable=sample!=null && sample.Any(r=>r.Enabled==false) &&
             !new HashSet<Guid>(recorded).SetEquals(sample.Where(r=>r.Enabled==false).Select(r=>r.Id));
-        if (enable.Visible!=expectEnable || (expectEnable && !enable.Enabled) || action.Visible!=expectAction || title.Text.Length==0 || note.Text.Length==0 ||
+        if (enable.Visible!=expectEnable || (expectEnable && !busy && !enable.Enabled) || action.Visible!=expectAction || title.Text.Length==0 || note.Text.Length==0 ||
             (initial && !empty.Visible) || listHeight> PaddedRowLimit())
             throw new InvalidOperationException("Unexpected startup or adapter layout");
         using (var image=new Bitmap(Width,Height)) {

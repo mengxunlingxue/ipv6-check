@@ -59,6 +59,7 @@ internal static class Checks
             using(var form=new PanelForm(true,scale,scale!=1.25f))
                 form.PreviewDetail(rows,"preview-scale-"+(int)(scale*100)+".png",scale==1.5f);
         }
+        using(var form=new PanelForm(true)) form.PreviewProgress(rows,"preview-progress.png");
         using(var form=new PanelForm(true)) form.Preview(null,"preview-start.png");
         var ethernet=Row("以太网","fe80::3",false);
         ethernet.Addresses=new IPAddress[0];
@@ -68,6 +69,8 @@ internal static class Checks
         var mixed=new List<Adapter>{wifi,ethernet,vpn};
         Check(Network.Disabled(mixed).SetEquals(new [] {ethernet.Id}));
         Check(Network.Script("Enable",Network.Disabled(mixed)).Contains("$mode = 'Enable'"));
+        Check(Network.Journal(new HashSet<Guid>{missing},new HashSet<Guid>{wifi.Id,ethernet.Id},true,mixed)
+            .SetEquals(new []{missing,ethernet.Id}));
         Check(Network.AfterEnable(new []{missing,ethernet.Id},Network.Disabled(mixed),mixed)
             .SetEquals(new []{missing,ethernet.Id}));
         using(var form=new PanelForm(true)) form.Preview(mixed,"preview-mixed.png");
