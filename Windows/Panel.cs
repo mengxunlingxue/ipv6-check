@@ -64,6 +64,15 @@ internal sealed class PanelForm : Form
         action.BackColor = blue;
         action.ForeColor = Color.White;
         action.Cursor = Cursors.Hand;
+        using (var outline = new GraphicsPath()) {
+            int d=P(18), w=action.Width, h=action.Height;
+            outline.AddArc(0,0,d,d,180,90);
+            outline.AddArc(w-d,0,d,d,270,90);
+            outline.AddArc(w-d,h-d,d,d,0,90);
+            outline.AddArc(0,h-d,d,d,90,90);
+            outline.CloseFigure();
+            action.Region=new Region(outline);
+        }
         action.Enabled = false;
         action.Click += async delegate { await Toggle(false); };
         list.BorderStyle = BorderStyle.None;
@@ -72,7 +81,7 @@ internal sealed class PanelForm : Form
         list.ItemHeight = P(50);
         list.AccessibleName = section.Text;
         list.DrawItem += Draw;
-        list.Click += delegate { Details(); };
+        list.MouseClick += delegate(object sender, MouseEventArgs e) { if (list.IndexFromPoint(e.Location)>=0) Details(); };
         list.KeyDown += delegate(object o, KeyEventArgs e) { if(e.KeyCode==Keys.Enter) Details(); };
         list.Cursor = Cursors.Hand;
         title.Text = T("正在检测…","Checking…");
@@ -137,6 +146,7 @@ internal sealed class PanelForm : Form
         var row=rows[e.Index];
         var b=e.Bounds;
         e.Graphics.FillRectangle(Brushes.White,b);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
         TextRenderer.DrawText(e.Graphics,row.Name,e.Font,new Rectangle(P(13),b.Y,b.Width-P(182),b.Height),ink,flags);
         var color=row.Global ? orange : row.Enabled==false ? green : muted;
@@ -222,18 +232,22 @@ internal sealed class PanelForm : Form
             MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
         if (choice==DialogResult.No) return;
         e.Cancel=true;
-        if (choice==DialogResult.Yes && !busy) BeginInvoke((Action)(async ()=>await Toggle(true)));
+        if (choice==DialogResult.Yes) {
+            if (busy) MessageBox.Show(this,T("检测中，请稍后再试。","A check is running. Please try again shortly."),Text);
+            else BeginInvoke((Action)(async ()=>await Toggle(true)));
+        }
     }
-    public void Preview(List<Adapter> sample, string file) {
+    public void Preview(List<Adapter> sample, string file, params Guid[] recorded) {
         if (!preview) throw new InvalidOperationException();
         rows=sample;
+        saved=new HashSet<Guid>(recorded);
         Render();
         Show();
         Application.DoEvents();
         using (var image=new Bitmap(Width,Height)) {
-            DrawToBitmap(image,ClientRectangleForPreview());
+            DrawToBitmap(image,new Rectangle(0,0,Width,Height));
             image.Save(file,System.Drawing.Imaging.ImageFormat.Png);
         }
     }
-    Rectangle ClientRectangleForPreview() { return new Rectangle(0,0,Width,Height); }
+
 }

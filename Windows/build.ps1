@@ -12,6 +12,7 @@ try {
     & $compiler /target:winexe /out:../dist/windows/IPv6Check.exe @options Program.cs
     if ($LASTEXITCODE) { throw 'Windows build failed' }
     if ($Test) {
+        & ./MockTests.ps1
         & $compiler /target:exe /out:../dist/windows/Checks.exe @options Checks.cs
         if ($LASTEXITCODE) { throw 'Test build failed' }
         Push-Location ../dist/windows

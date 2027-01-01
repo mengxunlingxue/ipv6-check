@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $mode = '__MODE__'
 $ids = @(__IDS__)
 try {
-    Import-Module "$PSHOME\Modules\NetAdapter\NetAdapter.psd1"
+    Import-Module (Join-Path $PSHOME 'Modules\NetAdapter\NetAdapter.psd1')
     $bindings = @(Get-NetAdapterBinding -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue)
     $physical = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)
     $matched = 0
@@ -26,7 +26,7 @@ try {
         } elseif ($mode -eq 'Disable') {
             # Recheck scope after UAC in case the network changed.
             $current = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
-                Where-Object { $_.Id -eq ('{' + $id + '}') -and $_.OperationalStatus -eq 'Up' })
+                Where-Object { ([Guid]$_.Id) -eq ([Guid]$id) -and $_.OperationalStatus -eq 'Up' })
             if ($current.Count -ne 1 -or !$binding[0].Enabled) { exit 3 }
             $found = @($current[0].GetIPProperties().UnicastAddresses | Where-Object {
                 $_.Address.AddressFamily -eq 'InterNetworkV6' -and

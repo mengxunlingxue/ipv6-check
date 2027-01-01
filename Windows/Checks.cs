@@ -32,12 +32,17 @@ internal static class Checks
         wifi.Up=true;
         var missing=Guid.NewGuid();
         Check(Network.Remaining(new [] {wifi.Id,missing,old.Id},rows).SetEquals(new [] {missing,old.Id}));
+        Check(Network.Remaining(new [] {wifi.Id,old.Id},new [] {wifi,old}).SetEquals(new [] {old.Id}));
         var script=Network.Script("Disable",new []{wifi.Id});
         Check(script.Contains(wifi.Id.ToString()) && !script.Contains("__IDS__"));
         foreach(var language in new [] {"zh-CN","en-US"}) {
             Thread.CurrentThread.CurrentUICulture=new CultureInfo(language);
             using(var form=new PanelForm(true)) form.Preview(rows,"preview-"+language+".png");
         }
+        wifi.Enabled=false;
+        wifi.Addresses=new IPAddress[0];
+        Thread.CurrentThread.CurrentUICulture=new CultureInfo("zh-CN");
+        using(var form=new PanelForm(true)) form.Preview(new List<Adapter>{wifi,lan},"preview-restore.png",wifi.Id);
         Console.WriteLine("Selection, recovery and bilingual UI checks passed.");
         Network.Scan();
         Console.WriteLine("Read-only Windows network scan passed.");

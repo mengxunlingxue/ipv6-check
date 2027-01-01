@@ -1,10 +1,21 @@
 # IPv6 Check · IPv6 检测
 
-A small bilingual SwiftUI utility for macOS 13+ that watches interface addresses and lets you disable and restore IPv6 on eligible network services.
+A small bilingual utility for Windows and macOS 13+ that watches interface addresses and lets you disable and restore IPv6 on eligible network services.
 
-面向 macOS 13 及以上版本的中英文 IPv6 检测工具。应用运行时监听网络变化，退出后没有常驻服务。界面跟随系统首选语言。
+面向 Windows 和 macOS 的中英文 IPv6 检测工具。应用运行时监听网络变化，退出后没有常驻服务。界面跟随系统首选语言。
 
-## 当前状态
+## Windows 免安装版
+
+适用于 Windows 10 / 11，依赖 .NET Framework 4.8、Windows PowerShell 5.1 和 NetAdapter 模块。通过 [Windows 构建记录](https://github.com/mengxunlingxue/ipv6-check/actions/workflows/windows.yml) 选择通过测试的构建，在 Artifacts 下载 IPv6Check-Windows 并解压，运行 IPv6Check.exe。程序未签名，企业策略可能阻止运行。
+
+- 启动、地址或网络可用状态变化、休眠唤醒时自动扫描。点击网卡查看本机地址。2000::/3 是提示依据，不验证实际 VPN 出口。
+- 点击关闭后重新检测，并请求 UAC 授权。仅目标物理网卡的 ms_tcpip6 绑定会被调整，其他网卡仅显示。绑定变更可能短暂断网，影响依赖 IPv6 的服务，请先在测试环境验证。[Microsoft 说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)
+- 应用在当前用户 HKCU\Software\IPv6Check 保存待恢复的网卡 GUID，退出可选择恢复。请使用同一 Windows 用户操作。若网卡暂不可用，请接回后再恢复。删除程序前先恢复，删除 EXE 不会撤销系统更改。
+- 不安装服务，不改全局 IPv6 注册表策略。公司策略限制 PowerShell 或管理员授权时，请联系 IT。
+
+在 Windows 上用 PowerShell 执行 `./Windows/build.ps1 -Test`，可生成 dist/windows/IPv6Check.exe。测试使用模拟网卡验证写入路径，真实网卡仅做读取。实机 UAC、断网重连和飞连兼容性仍需验证。
+
+## macOS 当前状态
 
 开发预览版。已验证地址分类、网卡筛选和本机只读扫描。应用包采用本地临时签名，尚未完成 Developer ID 签名、公证、窗口运行和实际网络变更验证。请勿作为正式版本分发。
 
@@ -14,7 +25,7 @@ A small bilingual SwiftUI utility for macOS 13+ that watches interface addresses
 - 通过切换网络服务的 IPv6 协议启用状态保留配置。当前用户的偏好设置记录服务 ID。恢复仅处理已记录服务。如更换网络位置，请切回原位置后恢复。
 - 退出时可选择恢复。若保留更改，删除应用前请重新打开并恢复。
 
-## 构建和检查
+## macOS 构建和检查
 
 需要 Swift 5.9 或更新工具链及 macOS SDK，无第三方依赖。
 
