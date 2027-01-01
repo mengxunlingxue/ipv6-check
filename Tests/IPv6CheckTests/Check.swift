@@ -1,3 +1,4 @@
+import Foundation
 #if SWIFT_PACKAGE
 import XCTest
 @testable import IPv6Check
@@ -13,8 +14,10 @@ class Base {}
         check.testActions()
         check.testRecoveryRecords()
         check.testPartialRestore()
+        check.testSingleAdapter()
+        check.testReleaseComparison()
         try check.testReadOnlyScan()
-        print("6 checks passed")
+        print("8 checks passed")
     }
 }
 #endif
@@ -73,6 +76,30 @@ final class Check: Base {
         assert(result.remaining(after:.restore,requested:ids) == ["en1","missing"])
         assert(result.remaining(after:.enable,requested:["en0","en1"]) == ["en1","missing"])
         assert(ActionPlan([],recorded:ids).remaining(after:.restore,requested:ids) == ids)
+    }
+    func testSingleAdapter() {
+        let local = row("en6",enabled:true,ip:"fe80::1")
+        let plan = ActionPlan([local,off,active,row("utun3",enabled:true)],recorded:["en0"])
+        assert(plan.permits(.disable,ids:["en6"],single:true))
+        assert(!plan.permits(.disable,ids:["en6"],single:false))
+        assert(!plan.permits(.disable,ids:["utun3"],single:true))
+        assert(!plan.permits(.disable,ids:["en6","en2"],single:true))
+        assert(!plan.permits(.disable,ids:["en0"],single:true))
+        assert(plan.permits(.enable,ids:["en0"],single:true))
+        let after = ActionPlan([off,otherOff],recorded:["en0"])
+        assert(after.remaining(after:.disable,requested:["en1"]) == ["en0","en1"])
+        let verified = ActionPlan([off,row("en1",enabled:true)],recorded:["en0","en1"])
+        assert(verified.remaining(after:.enable,requested:["en1"]) == ["en0"])
+    }
+    func testReleaseComparison() {
+        func release(_ name:String, draft:Bool=false, beta:Bool=false) -> String? {
+            let json = #"{"tag_name":"\#(name)","draft":\#(draft),"prerelease":\#(beta)}"#
+            return Updates.newer(Data(json.utf8),than:"0.2.0")
+        }
+        assert(release("v0.10.0") == "0.10.0")
+        assert(release("1.0.0") == "1.0.0")
+        for tag in ["0.2.0","v0.1.8","0.3","v1.0.0-beta","1..0","foo"] { assert(release(tag)==nil) }
+        assert(release("v2.0.0",draft:true)==nil && release("1.0.0",beta:true)==nil)
     }
     func testReadOnlyScan() throws { _ = try Settings.scan() }
 }

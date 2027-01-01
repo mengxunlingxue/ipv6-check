@@ -5,6 +5,7 @@ import SystemConfiguration
 final class Delegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if Monitor.applying { return .terminateCancel }
         guard !Settings.saved.isEmpty else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = tr("退出前恢复 IPv6？","Restore IPv6 before quitting?")
@@ -14,8 +15,21 @@ final class Delegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle:tr("直接退出","Quit without restoring"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            do { try Settings.change(.restore,ids:Settings.saved); return .terminateNow }
-            catch { NSAlert(error:error).runModal(); return .terminateCancel }
+            let ids = Settings.saved
+            Monitor.applying = true
+            DispatchQueue.global(qos:.userInitiated).async {
+                let result = Result { try Settings.change(.restore,ids:ids) }
+                DispatchQueue.main.async {
+                    Monitor.applying = false
+                    switch result {
+                    case .success: sender.reply(toApplicationShouldTerminate:true)
+                    case .failure(let error):
+                        sender.reply(toApplicationShouldTerminate:false)
+                        NSAlert(error:error).runModal()
+                    }
+                }
+            }
+            return .terminateLater
         case .alertThirdButtonReturn: return .terminateNow
         default: return .terminateCancel
         }
@@ -36,6 +50,15 @@ final class Monitor: ObservableObject {
     @Published var failed = false
     @Published var help = false
     @Published var message: String?
+    @Published var progress: String?
+    @Published var success: String?
+    @Published var release: String?
+    @Published var loading = true
+    static var applying = false
+    private let worker = DispatchQueue(label:"io.github.mengxunlingxue.ipv6-check.settings",qos:.userInitiated)
+    private var reading = false
+    private var queued = false
+    private var clearSuccess: DispatchWorkItem?
     private let path = NWPathMonitor()
     private var store: SCDynamicStore?
     private var pending: DispatchWorkItem?
@@ -62,24 +85,76 @@ final class Monitor: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline:.now()+0.5,execute:item)
     }
     func refresh() {
+        guard !reading, !Self.applying else { queued = true; return }
+        reading = true
+        worker.async { [weak self] in
+            let result = Result { try Settings.scan() }
+            DispatchQueue.main.async { [weak self] in self?.accept(result) }
+        }
+    }
+    private func accept(_ result:Result<[Adapter],Error>) {
+        reading = false
+        loading = false
         saved = Settings.saved
-        do { rows = try Settings.scan(); failed = false }
-        catch { failed = true; rows = [] }
+        switch result {
+        case .success(let adapters):
+            rows = adapters
+            failed = false
+        case .failure(let error):
+            failed = true
+            Diagnostics.log.error("Scan error \((error as NSError).code)")
+            pending?.cancel()
+            let retry = DispatchWorkItem { [weak self] in self?.refresh() }
+            pending = retry
+            DispatchQueue.main.asyncAfter(deadline:.now()+15,execute:retry)
+        }
+        if queued { queued=false; schedule() }
     }
     var plan: ActionPlan { ActionPlan(rows,recorded:saved) }
 
-    func perform(_ action: IPv6Action) {
-        let ids = plan.targets(action)
-        refresh()
-        guard !failed, plan.actions.contains(action), plan.targets(action) == ids else {
-            message = Settings.changed.localizedDescription
-            return
+    func perform(_ action: IPv6Action, adapter: Adapter? = nil) {
+        let ids = adapter.map { Set([$0.id]) } ?? plan.targets(action)
+        let single = adapter != nil
+        guard !Self.applying, !failed, plan.permits(action,ids:ids,single:single) else { return }
+        clearSuccess?.cancel()
+        success = nil
+        Self.applying = true
+        let done: String
+        switch action {
+        case .enable:
+            progress = tr("正在开启并验证…","Enabling and verifying…")
+            done = tr("已开启 IPv6","IPv6 enabled")
+        case .disable:
+            progress = tr("正在关闭并验证…","Disabling and verifying…")
+            done = tr("已关闭 IPv6","IPv6 disabled")
+        case .restore:
+            progress = tr("正在恢复并验证…","Restoring and verifying…")
+            done = tr("已恢复 IPv6","IPv6 restored")
         }
-        do { try Settings.change(action,ids:ids) }
-        catch { message = error.localizedDescription }
-        refresh()
-        schedule()
+        let confirmation = (adapter.map { $0.name+" · " } ?? "")+done
+        worker.async { [weak self] in
+            let change = Result { try Settings.change(action,ids:ids,single:single) }
+            let current = change.flatMapError { _ in Result { try Settings.scan() } }
+            DispatchQueue.main.async { [weak self] in
+                Self.applying = false
+                guard let self else { return }
+                self.progress = nil
+                self.accept(current)
+                switch change {
+                case .success:
+                    Diagnostics.log.notice("Verified changes: \(ids.count)")
+                    self.success = confirmation
+                    let clear = DispatchWorkItem { [weak self] in self?.success=nil }
+                    self.clearSuccess = clear
+                    DispatchQueue.main.asyncAfter(deadline:.now()+5,execute:clear)
+                case .failure(let error):
+                    Diagnostics.log.error("Network change error \((error as NSError).code)")
+                    self.message = error.localizedDescription
+                }
+            }
+        }
     }
+
 }
 
 struct Panel: View {
@@ -103,8 +178,9 @@ struct Panel: View {
             return tr("网络变化时会自动检测。虚拟网卡仅显示。","Network changes trigger a check. Virtual adapters are read-only.")
         }
     }
-    var tint: Color { warning ? .orange : .green }
+    var tint: Color { model.loading ? .blue : warning ? .orange : .green }
     var title: String {
+        if model.loading { return tr("正在检测 IPv6","Checking IPv6") }
         if model.failed { return tr("检测失败","Check failed") }
         if warning { return tr("检测到公网 IPv6","Public IPv6 detected") }
         if restore && model.saved.isSubset(of:model.plan.disabled) {
@@ -113,6 +189,7 @@ struct Panel: View {
         return tr("未检测到公网 IPv6","No public IPv6 detected")
     }
     var note: String {
+        if model.loading { return tr("正在读取网卡设置…","Reading adapter settings…") }
         if model.failed { return Settings.failure.localizedDescription }
         if warning { return tr("使用飞连VPN时，IPv6地址不在公司IP白名单内。\n请关闭IPv6使用。","IPv6 addresses are not on the company’s IP allowlist.\nPlease disable IPv6 when using Feilian VPN.") }
         if restore && !model.saved.isSubset(of:model.plan.disabled.union(model.plan.enabled)) {
@@ -133,31 +210,47 @@ struct Panel: View {
         VStack(spacing:14) {
             ZStack {
                 ForEach(1...2,id:\.self) { i in
-                    Circle().stroke(tint.opacity(0.18)).frame(width:CGFloat(101+i*20))
+                    Circle().stroke(tint.opacity(0.18)).frame(width:CGFloat(74+i*16))
                 }
-                Image(systemName:warning ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
-                    .font(.system(size:91)).foregroundStyle(tint.gradient).shadow(color:tint.opacity(0.24),radius:10,y:6)
-            }.frame(height:145)
+                Image(systemName:model.loading ? "network" : warning ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
+                    .font(.system(size:68)).foregroundStyle(tint.gradient).shadow(color:tint.opacity(0.24),radius:10,y:6)
+            }.frame(height:110)
             Text(title).font(.system(size:25,weight:.bold)).minimumScaleFactor(0.75).lineLimit(1)
             Text(note).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(minHeight:40)
+            if let progress = model.progress {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(progress)
+                }.frame(minHeight:32)
+            } else if let success = model.success {
+                Label(success,systemImage:"checkmark.circle.fill").foregroundStyle(.green).lineLimit(2)
+            }
             if let first = actions.first {
                 HStack(spacing:10) {
                     actionButton(first).buttonStyle(.borderedProminent)
                     if actions.count == 2 {
                         actionButton(.enable).buttonStyle(.bordered)
                     }
-                }.controlSize(.large).padding(.horizontal,14)
+                }.controlSize(.large).padding(.horizontal,14).disabled(model.progress != nil)
             }
             HStack {
                 Text(tr("网卡详情","Network adapters")).font(.headline)
                 Spacer()
                 Circle().fill(model.failed ? Color.orange : Color.green).frame(width:8,height:8)
-                Text(model.failed ? tr("读取失败","Read failed") : tr("自动监测中","Monitoring")).foregroundStyle(.secondary)
+                Text(model.loading ? tr("检测中","Checking") : model.failed ? tr("读取失败","Read failed") : tr("自动监测中","Monitoring")).foregroundStyle(.secondary)
             }.padding(.top,10)
             ScrollView {
                 VStack(spacing:0) {
                     ForEach(model.rows) { row in
                         DisclosureGroup {
+                            if row.manageable {
+                                Button(row.enabled ? tr("关闭此网卡的 IPv6","Disable IPv6 for this adapter") :
+                                    tr("开启此网卡的 IPv6","Enable IPv6 for this adapter")) {
+                                    model.perform(row.enabled ? .disable : .enable,adapter:row)
+                                }.buttonStyle(.bordered).disabled(model.progress != nil || model.failed)
+                            } else {
+                                Text(tr("只读网卡","Read-only adapter")).foregroundStyle(.secondary)
+                            }
                             Text(([row.device] + row.addresses).joined(separator:"\n"))
                                 .font(.system(.caption,design:.monospaced)).textSelection(.enabled).padding(.bottom,8)
                         } label: {
@@ -173,9 +266,19 @@ struct Panel: View {
                     }
                 }.padding(.horizontal,12)
             }.frame(height:166).background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:10))
+            if let release = model.release {
+                Link(tr("有新版本 v","Update available · v")+release+tr("，查看发布页"," · View release"),destination:Updates.page)
+            }
             Text(hint)
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(22).frame(width:440)
+        .background(Color(nsColor:.windowBackgroundColor))
+        .task {
+            while !Task.isCancelled {
+                if let version = await Updates.check() { model.release = version }
+                do { try await Task.sleep(nanoseconds:86_400_000_000_000) } catch { break }
+            }
+        }
         .toolbar { Button { model.help=true } label:{ Image(systemName:"questionmark.circle") } }
         .alert(tr("关于 IPv6 检测","About IPv6 Check"),isPresented:$model.help) {
             Button(tr("知道了","OK")) {}
@@ -185,6 +288,6 @@ struct Panel: View {
         } message: { Text(model.message ?? "") }
         .onReceive(NotificationCenter.default.publisher(for:.init("IPv6Changed"))) { _ in model.schedule() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didWakeNotification)) { _ in model.schedule() }
-        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in model.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in model.schedule() }
     }
 }

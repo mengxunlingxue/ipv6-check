@@ -4,6 +4,25 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 面向 Windows 和 macOS 的中英文 IPv6 检测工具。应用运行时监听网络变化，退出后没有常驻服务。界面跟随系统首选语言。
 
+## 0.2.0 使用说明
+
+- 展开物理网卡即可单独开启或关闭 IPv6，即使网卡尚未取得公网地址也能单独控制。批量关闭仍只针对有公网候选地址的物理网卡。虚拟网卡、无法确认身份的接口只读。
+- 连续关闭多张网卡会合并恢复记录。单独开启只清除该网卡已验证成功的记录。退出时的恢复仅处理本工具记录的网卡。
+- 操作期间显示进度并暂时禁用开关。成功提示表示协议绑定或协议开关已经核实，不保证此时已经获得地址。
+- 两端跟随系统应用主题。Windows 会根据显示器 DPI 调整字体、控件、可见列表行数，小屏可滚动。
+
+### 自动检查更新
+
+应用启动后和持续运行期间每 24 小时，后台访问 [GitHub 最新正式版本](https://github.com/mengxunlingxue/ipv6-check/releases/latest)。使用三段数字标签，例如 v0.2.1。仅发现更高版本时显示发布页链接，点击在浏览器查看，不自动下载或安装。仅推送提交或生成 Actions 构建产物不会触发新版本提示。
+
+本仓库为私有。需要为应用进程单独提供环境变量 `IPV6CHECK_GITHUB_TOKEN`，使用仅限本仓库、Contents 只读的 GitHub 细粒度令牌。应用不读取浏览器登录状态。请通过受控启动环境注入，不把令牌提交到仓库或放进分发包。没有访问权限、没有已发布版本或离线时，更新检查静默失败，网络检测独立运行。参见 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
+
+### 本机诊断
+
+- Windows 日志保存在 `%LOCALAPPDATA%\IPv6Check\diagnostics.log`，超过 64 KiB 时滚动，保留一份旧日志。优先通过系统 WMI 查询绑定，查询失败时回退到 PowerShell。写操作仍需 Windows PowerShell 和 UAC 授权。
+- macOS 使用「控制台」查看子系统 `io.github.mengxunlingxue.ipv6-check`、类别 `diagnostics`。扫描和修改在串行后台队列执行。
+- 应用日志只含事件、错误码或操作数量，不写入网卡名称、IP 地址和令牌。更新请求不附带检测结果。
+
 ## Windows 免安装版
 
 适用于 Windows 10 / 11，依赖 .NET Framework 4.8、Windows PowerShell 5.1 和 NetAdapter 模块。通过 [Windows 构建记录](https://github.com/mengxunlingxue/ipv6-check/actions/workflows/windows.yml) 选择通过测试的构建，在 Artifacts 下载 IPv6Check-Windows 并解压，运行 IPv6Check.exe。程序未签名，企业策略可能阻止运行。

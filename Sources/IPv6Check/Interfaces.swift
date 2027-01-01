@@ -81,8 +81,19 @@ struct ActionPlan {
         }
     }
 
+    func permits(_ action: IPv6Action, ids:Set<String>, single:Bool) -> Bool {
+        guard !ids.isEmpty else { return false }
+        if !single { return actions.contains(action) && targets(action) == ids }
+        guard ids.count == 1 else { return false }
+        switch action {
+        case .disable: return ids.isSubset(of:enabled)
+        case .enable: return ids.isSubset(of:disabled)
+        case .restore: return false
+        }
+    }
+
     func remaining(after action: IPv6Action, requested: Set<String>) -> Set<String> {
-        if action == .disable { return requested.subtracting(enabled) }
+        if action == .disable { return recorded.union(requested).subtracting(enabled.intersection(requested)) }
         return recorded.subtracting(enabled.intersection(requested))
     }
 }
@@ -148,9 +159,14 @@ enum Settings {
         return rows.sorted { ($0.hasGlobal ? 0:1,$0.name) < ($1.hasGlobal ? 0:1,$1.name) }
     }
 
-    private static func save(_ ids: Set<String>) {
+    private static func save(_ ids: Set<String>) throws {
+        if ids == saved { return }
         if ids.isEmpty { UserDefaults.standard.removeObject(forKey:key) }
         else { UserDefaults.standard.set(ids.sorted(),forKey:key) }
+        guard UserDefaults.standard.synchronize() else {
+            throw NSError(domain:"IPv6Check",code:6,userInfo:[
+                NSLocalizedDescriptionKey:tr("无法保存恢复记录。请检查本机存储空间及权限。","Could not save recovery records. Check storage and permissions.")])
+        }
     }
 
     static let changed = NSError(domain:"IPv6Check",code:2,userInfo:[
@@ -158,17 +174,30 @@ enum Settings {
     static let incomplete = NSError(domain:"IPv6Check",code:3,userInfo:[
         NSLocalizedDescriptionKey:tr("部分网卡未能确认恢复。请接回网卡或切回原网络位置后重试。","Some adapters could not be verified. Reconnect them or switch back to the original network location and retry.")])
 
-    static func change(_ action: IPv6Action, ids: Set<String>) throws {
+    static let denied = NSError(domain:"IPv6Check",code:4,userInfo:[
+        NSLocalizedDescriptionKey:tr("授权已取消或权限不足。请使用有管理员权限的账户重试。","Authorization cancelled or denied. Retry with an administrator account.")])
+    static var preferenceError: NSError {
+        let code = SCError()
+        if code == kSCStatusAccessError { return denied }
+        if code == kSCStatusPrefsBusy {
+            return NSError(domain:"IPv6Check",code:5,userInfo:[
+                NSLocalizedDescriptionKey:tr("其他程序正在修改网络设置，请稍后重试。","Network settings are busy. Try again shortly.")])
+        }
+        return failure
+    }
+
+    @discardableResult
+    static func change(_ action: IPv6Action, ids: Set<String>, single:Bool = false) throws -> [Adapter] {
         let recorded = saved
         guard !ids.isEmpty else { throw changed }
         var auth: AuthorizationRef?
-        guard AuthorizationCreate(nil,nil,[],&auth) == errAuthorizationSuccess, let ref = auth else { throw failure }
+        guard AuthorizationCreate(nil,nil,[],&auth) == errAuthorizationSuccess, let ref = auth else { throw denied }
         defer { AuthorizationFree(ref,[]) }
         guard let prefs = SCPreferencesCreateWithAuthorization(nil,"IPv6 Check" as CFString,nil,ref),
-              SCPreferencesLock(prefs,true) else { throw failure }
+              SCPreferencesLock(prefs,false) else { throw preferenceError }
         defer { SCPreferencesUnlock(prefs) }
         let plan = ActionPlan(try scan(prefs),recorded:recorded)
-        guard plan.actions.contains(action), plan.targets(action) == ids, saved == recorded else { throw changed }
+        guard plan.permits(action,ids:ids,single:single), saved == recorded else { throw changed }
 
         // Restore can be partial if a recorded adapter is missing. Never modify
         // an unrecorded service in this mode, or create records for Enable.
@@ -183,18 +212,21 @@ enum Settings {
                 staged.insert(id)
             }
             guard staged == targets else { throw changed }
-            if action == .disable { save(ids) }
+            if action == .disable { try save(recorded.union(ids)) }
             guard SCPreferencesCommitChanges(prefs) else {
-                if action == .disable { save(recorded) }
-                throw failure
+                let problem = preferenceError
+                if action == .disable { try save(recorded) }
+                throw problem
             }
-            guard SCPreferencesApplyChanges(prefs) else { throw failure }
+            guard SCPreferencesApplyChanges(prefs) else { throw preferenceError }
         }
         // Use a new preferences session to verify persisted protocol flags.
-        let result = ActionPlan(try scan(),recorded:recorded)
-        save(result.remaining(after:action,requested:ids))
+        let verifiedRows = try scan()
+        let result = ActionPlan(verifiedRows,recorded:recorded)
+        try save(result.remaining(after:action,requested:ids))
         if action == .disable {
             guard ids.isSubset(of:result.disabled) else { throw failure }
         } else if !ids.isSubset(of:result.enabled) { throw incomplete }
+        return verifiedRows
     }
 }

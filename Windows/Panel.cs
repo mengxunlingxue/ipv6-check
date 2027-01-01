@@ -10,16 +10,29 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 
+// WinForms otherwise uses the light theme's disabled text on dark buttons.
+internal sealed class ActionButton : Button
+{
+    protected override void OnPaint(PaintEventArgs e) {
+        if (Enabled) { base.OnPaint(e); return; }
+        e.Graphics.Clear(BackColor);
+        var color=BackColor.GetBrightness()<0.5f ? Color.FromArgb(199,213,232) : Color.FromArgb(75,93,120);
+        TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,color,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+    }
+}
+
 internal sealed class PanelForm : Form
 {
     readonly bool zh = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     readonly Label title = new Label(), note = new Label(), monitor = new Label(), hint = new Label();
     readonly Label section = new Label(), empty = new Label();
-    readonly Button action = new Button(), enable = new Button();
+    readonly Button action = new ActionButton(), enable = new ActionButton();
     readonly ListBox list = new ListBox();
     readonly Timer timer = new Timer { Interval = 850 };
     readonly Timer pulse = new Timer { Interval = 45 };
-    readonly Button individual = new Button();
+    readonly Button individual = new ActionButton();
     readonly Label selectedInfo = new Label(), feedback = new Label();
     readonly LinkLabel release = new LinkLabel();
     readonly Timer feedbackTimer = new Timer { Interval=4800 };
