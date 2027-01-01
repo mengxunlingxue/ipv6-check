@@ -258,6 +258,7 @@ internal sealed class PanelForm : Form
         if (bannerHeight==0) return;
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.TranslateTransform(0,AutoScrollPosition.Y);
         g.ScaleTransform(scale,scale);
         using(var path=Rounded(MarginDip,18,CardWidth,bannerHeight,14))
         using(var fill=new SolidBrush(title.BackColor)) g.FillPath(fill,path);
@@ -367,6 +368,7 @@ internal sealed class PanelForm : Form
     }
     void Render() {
         SuspendLayout();
+        if(AutoScroll) AutoScrollPosition=Point.Empty;
         warning=rows.Any(r=>r.Global);
         bool restore=saved.Count>0;
         bool verified=restore && saved.All(id=>rows.Any(r=>r.Id==id && r.Enabled==false));
@@ -404,7 +406,7 @@ internal sealed class PanelForm : Form
         Place(section,20,listTop-37,235,30);
         Place(monitor,265,listTop-37,179,30);
         int maxRows=5;
-        if(!preview) {
+        {
             int available=(int)(Screen.FromControl(this).WorkingArea.Height/scale);
             int reserved=listTop+72+(expanded.HasValue?112:0)+((canAct||canEnable)?108:0)
                 +(discovered!=null?30:0)+(feedback.Text.Length>0?30:0);
@@ -475,7 +477,13 @@ internal sealed class PanelForm : Form
             Place(release,20,bottom+4,CardWidth,26);
             bottom+=30;
         }
-        ClientSize=new Size(P(WidthDip),P(bottom+20));
+        var area=Screen.FromControl(this).WorkingArea;
+        int targetHeight=P(bottom+20);
+        int allowedHeight=Math.Max(P(160),area.Height-(Height-ClientSize.Height)-12);
+        bool scroll=targetHeight>allowedHeight;
+        AutoScroll=scroll;
+        AutoScrollMinSize=scroll ? new Size(0,targetHeight) : Size.Empty;
+        ClientSize=new Size(P(WidthDip)+(scroll ? SystemInformation.VerticalScrollBarWidth : 0),Math.Min(targetHeight,allowedHeight));
         if (Visible) {
             var work=Screen.FromControl(this).WorkingArea;
             if (Bottom>work.Bottom) Top=Math.Max(work.Top,work.Bottom-Height);
@@ -578,8 +586,8 @@ internal sealed class PanelForm : Form
         expanded=sample[0].Id;
         if(updating) { discovered="0.3.0"; feedback.Text=T("已开启 IPv6","IPv6 enabled"); }
         Preview(sample,file);
-        if(!individual.Visible || individual.Bottom>ClientSize.Height || !selectedInfo.Visible)
-            throw new InvalidOperationException("Missing per-adapter controls");
+        if(!individual.Visible || individual.Bottom>DisplayRectangle.Height || !selectedInfo.Visible || (individual.Bottom>ClientSize.Height && !VerticalScroll.Visible))
+            throw new InvalidOperationException("Detail bounds: "+file+" "+individual.Visible+" "+individual.Bottom+" "+ClientSize.Height+" "+DisplayRectangle.Height+" "+VerticalScroll.Visible);
     }
     public void Preview(List<Adapter> sample, string file, params Guid[] recorded) {
         if (!preview) throw new InvalidOperationException();
