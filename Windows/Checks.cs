@@ -19,6 +19,7 @@ internal static class Checks
     {
         Application.EnableVisualStyles();
         var wifi=Row("Wi-Fi","2001:db8::1",true);
+        wifi.Wireless=true;
         var lan=Row("Ethernet","fe80::2",true);
         var vpn=Row("VPN","2001:db8::3",null);
         var rows=new List<Adapter>{wifi,lan,vpn};
@@ -39,11 +40,18 @@ internal static class Checks
             Thread.CurrentThread.CurrentUICulture=new CultureInfo(language);
             using(var form=new PanelForm(true)) form.Preview(rows,"preview-"+language+".png");
         }
+        Thread.CurrentThread.CurrentUICulture=new CultureInfo("zh-CN");
+        using(var form=new PanelForm(true)) form.Preview(null,"preview-start.png");
+        var ethernet=Row("以太网","fe80::3",false);
+        ethernet.Addresses=new IPAddress[0];
+        using(var form=new PanelForm(true)) form.Preview(new List<Adapter>{ethernet},"preview-single.png");
+        using(var form=new PanelForm(true)) form.Preview(new List<Adapter>(),"preview-empty.png");
         wifi.Enabled=false;
         wifi.Addresses=new IPAddress[0];
         Thread.CurrentThread.CurrentUICulture=new CultureInfo("zh-CN");
         using(var form=new PanelForm(true)) form.Preview(new List<Adapter>{wifi,lan},"preview-restore.png",wifi.Id);
         Console.WriteLine("Selection, recovery and bilingual UI checks passed.");
+        Check(!Network.QuickScan().Any(a=>a.Eligible));
         Network.Scan();
         Console.WriteLine("Read-only Windows network scan passed.");
     }

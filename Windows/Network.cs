@@ -14,6 +14,7 @@ internal sealed class Adapter
     public Guid Id;
     public string Name;
     public bool Up;
+    public bool Wireless;
     public bool? Enabled;
     public IPAddress[] Addresses;
     public bool Global { get { return Up && Addresses.Any(IsGlobal); } }
@@ -96,21 +97,34 @@ internal static class Network
 
     public static List<Adapter> Scan()
     {
-        var bindings = Bindings();
+        return ReadAddresses(Bindings());
+    }
+
+    // Show addresses without waiting for PowerShell. Unverified rows are read-only.
+    public static List<Adapter> QuickScan()
+    {
+        return ReadAddresses(null);
+    }
+
+    static List<Adapter> ReadAddresses(Dictionary<Guid,bool> bindings)
+    {
         var rows = new List<Adapter>();
         foreach (var card in NetworkInterface.GetAllNetworkInterfaces()) {
             Guid id;
             if (card.NetworkInterfaceType == NetworkInterfaceType.Loopback || !Guid.TryParse(card.Id, out id)) continue;
-            bool enabled;
-            bool physical = bindings.TryGetValue(id, out enabled);
+            bool enabled = false;
+            bool physical = bindings != null && bindings.TryGetValue(id, out enabled);
             var addresses = card.GetIPProperties().UnicastAddresses
                 .Where(a => a.Address.AddressFamily == AddressFamily.InterNetworkV6 &&
                     a.DuplicateAddressDetectionState != DuplicateAddressDetectionState.Invalid &&
                     a.DuplicateAddressDetectionState != DuplicateAddressDetectionState.Duplicate &&
                     a.DuplicateAddressDetectionState != DuplicateAddressDetectionState.Tentative)
                 .Select(a => a.Address).ToArray();
-            if (!physical && addresses.Length == 0) continue;
-            rows.Add(new Adapter { Id = id, Name = card.Name, Up = card.OperationalStatus == OperationalStatus.Up,
+            bool wireless = card.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
+            bool provisional = bindings == null && card.OperationalStatus == OperationalStatus.Up &&
+                (wireless || card.NetworkInterfaceType == NetworkInterfaceType.Ethernet);
+            if (!physical && !provisional && addresses.Length == 0) continue;
+            rows.Add(new Adapter { Id = id, Name = card.Name, Wireless = wireless, Up = card.OperationalStatus == OperationalStatus.Up,
                 Enabled = physical ? (bool?)enabled : null, Addresses = addresses });
         }
         return rows.OrderByDescending(r => r.Global).ThenByDescending(r => r.Up).ThenBy(r => r.Name).ToList();
