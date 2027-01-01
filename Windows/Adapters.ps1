@@ -23,6 +23,9 @@ try {
             if (!$binding[0].Enabled) {
                 Enable-NetAdapterBinding -InputObject $binding[0] -Confirm:$false
             }
+        } elseif ($mode -eq 'DisableOne') {
+            if ($ids.Count -ne 1 -or !$binding[0].Enabled) { exit 3 }
+            Disable-NetAdapterBinding -InputObject $binding[0] -Confirm:$false
         } elseif ($mode -eq 'Disable') {
             # Recheck scope after UAC in case the network changed.
             $current = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
@@ -39,4 +42,4 @@ try {
     if ($mode -ne 'Read' -and $matched -ne $ids.Count) { exit 5 }
     if ($mode -eq 'Read' -and $physical.Count -gt 0 -and !$bindings.Count) { exit 6 }
     exit 0
-} catch { exit 2 }
+} catch [System.UnauthorizedAccessException] { exit 8 } catch { exit 2 }

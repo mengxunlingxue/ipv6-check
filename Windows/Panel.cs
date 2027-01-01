@@ -8,6 +8,7 @@ using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using System.Runtime.InteropServices;
 
 internal sealed class PanelForm : Form
 {
@@ -18,10 +19,19 @@ internal sealed class PanelForm : Form
     readonly ListBox list = new ListBox();
     readonly Timer timer = new Timer { Interval = 850 };
     readonly Timer pulse = new Timer { Interval = 45 };
-    readonly Color ink = Color.FromArgb(25,40,62), muted = Color.FromArgb(78,96,117);
-    readonly Color blue = Color.FromArgb(25,101,224), green = Color.FromArgb(6,144,104), orange = Color.FromArgb(199,93,9);
+    readonly Button individual = new Button();
+    readonly Label selectedInfo = new Label(), feedback = new Label();
+    readonly LinkLabel release = new LinkLabel();
+    readonly Timer feedbackTimer = new Timer { Interval=4800 };
+    readonly Timer updateTimer = new Timer { Interval=86400000 };
+    Guid? expanded;
+    string discovered;
+    bool dark;
+    Color surface, border, hover, subdued;
+    Color ink = Color.FromArgb(25,40,62), muted = Color.FromArgb(78,96,117);
+    Color blue = Color.FromArgb(25,101,224), green = Color.FromArgb(6,144,104), orange = Color.FromArgb(199,93,9);
     readonly bool preview;
-    readonly float scale;
+    float scale;
     const int WidthDip=464, MarginDip=20, RowDip=50;
     const int CardWidth=WidthDip-2*MarginDip;
     bool busy, pending, failed, warning, changing, exiting, initial=true, provisional;
@@ -35,6 +45,7 @@ internal sealed class PanelForm : Form
             bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
     }
     void Add(Control c, float size, bool bold, Color color) {
+        fonts.Add(c,Tuple.Create(size,bold));
         c.Font = Face(size,bold);
         c.ForeColor = color;
         var label=c as Label;
@@ -58,10 +69,71 @@ internal sealed class PanelForm : Form
         return shape;
     }
 
-    public PanelForm(bool smoke = false)
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int length);
+    [DllImport("user32.dll")]
+    static extern uint GetDpiForWindow(IntPtr hwnd);
+    readonly Dictionary<Control,Tuple<float,bool>> fonts=new Dictionary<Control,Tuple<float,bool>>();
+    bool CurrentDark() {
+        try { return !SystemInformation.HighContrast && Convert.ToInt32(Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0; }
+        catch { return false; }
+    }
+    void Palette(bool useDark) {
+        dark=useDark;
+        ink=dark ? Color.FromArgb(235,241,253) : Color.FromArgb(25,40,62);
+        muted=dark ? Color.FromArgb(182,198,220) : Color.FromArgb(78,96,117);
+        green=dark ? Color.FromArgb(82,222,170) : Color.FromArgb(6,132,93);
+        orange=dark ? Color.FromArgb(255,183,100) : Color.FromArgb(184,82,6);
+        surface=dark ? Color.FromArgb(36,43,55) : Color.White;
+        border=dark ? Color.FromArgb(58,69,89) : Color.FromArgb(222,229,238);
+        hover=dark ? Color.FromArgb(46,62,84) : Color.FromArgb(237,244,255);
+        subdued=dark ? Color.FromArgb(51,65,85) : Color.FromArgb(227,235,246);
+        BackColor=dark ? Color.FromArgb(21,26,35) : Color.FromArgb(246,248,252);
+        list.BackColor=empty.BackColor=selectedInfo.BackColor=surface;
+        title.ForeColor=section.ForeColor=list.ForeColor=ink;
+        note.ForeColor=hint.ForeColor=empty.ForeColor=selectedInfo.ForeColor=muted;
+        release.LinkColor=release.ActiveLinkColor=release.VisitedLinkColor=dark ? Color.LightSkyBlue : blue;
+        feedback.ForeColor=changing ? muted : green;
+        if(IsHandleCreated) {
+            int value=dark?1:0;
+            if(DwmSetWindowAttribute(Handle,20,ref value,4)!=0) DwmSetWindowAttribute(Handle,19,ref value,4);
+        }
+    }
+    void OnTheme(object sender,UserPreferenceChangedEventArgs e) {
+        try { BeginInvoke((Action)delegate {
+            bool next=CurrentDark();
+            if(next!=dark) { Palette(next); Render(); }
+        }); } catch(InvalidOperationException) {}
+    }
+    void Rescale(float next) {
+        if(next<=0 || Math.Abs(scale-next)<0.001f) return;
+        scale=next;
+        foreach(var entry in fonts) {
+            var old=entry.Key.Font;
+            entry.Key.Font=Face(entry.Value.Item1,entry.Value.Item2);
+            old.Dispose();
+        }
+        list.ItemHeight=P(RowDip);
+        Render();
+    }
+    protected override void WndProc(ref Message m) {
+        if (m.Msg==0x02E0 && !preview && bannerHeight>0) {
+            var bounds=(NativeBounds)Marshal.PtrToStructure(m.LParam,typeof(NativeBounds));
+            Rescale((m.WParam.ToInt64() & 0xffff)/96f);
+            Location=new Point(bounds.left,bounds.top);
+            m.Result=IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeBounds { public int left,top,right,bottom; }
+    public PanelForm(bool smoke = false, float testScale=0, bool testDark=false)
     {
         preview = smoke;
         using (var g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX/96f;
+        if(smoke && testScale>0) scale=testScale;
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         StartPosition = FormStartPosition.CenterScreen;
@@ -80,6 +152,24 @@ internal sealed class PanelForm : Form
         Add(list,14,false,ink);
         Add(empty,13,false,muted);
         Add(hint,12,false,muted);
+        Add(individual,13,true,Color.White);
+        Add(selectedInfo,12,false,muted);
+        Add(feedback,13,true,green);
+        Add(release,13,true,blue);
+        individual.FlatStyle=FlatStyle.Flat;
+        individual.FlatAppearance.BorderSize=0;
+        individual.Cursor=Cursors.Hand;
+        individual.Click+=async delegate {
+            var row=rows.FirstOrDefault(r=>r.Id==expanded);
+            if(row!=null && row.Enabled.HasValue) await Toggle(false,!row.Enabled.Value,row);
+        };
+        release.TextAlign=feedback.TextAlign=ContentAlignment.MiddleCenter;
+        release.LinkClicked+=delegate {
+            try { System.Diagnostics.Process.Start(Updates.Page); }
+            catch(Exception ex) { Diagnostics.Log("update.open",ex.HResult); MessageBox.Show(this,Updates.Page,Text); }
+        };
+        feedbackTimer.Tick+=delegate { feedbackTimer.Stop(); feedback.Text=""; Render(); };
+        updateTimer.Tick+=async delegate { await CheckUpdates(); };
         section.Text=T("网卡详情","Network adapters");
         monitor.TextAlign=ContentAlignment.MiddleRight;
         hint.TextAlign=ContentAlignment.MiddleCenter;
@@ -113,15 +203,21 @@ internal sealed class PanelForm : Form
             angle=(angle+15)%360;
             Invalidate(new Rectangle(P(30),P(28),P(66),P(80)));
         };
+        Palette(smoke ? testDark : CurrentDark());
         // Populate every visible control before the first WM_PAINT.
         Render();
         if (!smoke) {
             Shown += delegate {
+                try { Rescale(GetDpiForWindow(Handle)/96f); } catch(EntryPointNotFoundException) {}
+                Palette(CurrentDark());
+                SystemEvents.UserPreferenceChanged+=OnTheme;
+                updateTimer.Start();
                 Refresh();
                 pulse.Start();
                 BeginInvoke((Action)StartMonitoring);
             };
             FormClosed += delegate {
+                SystemEvents.UserPreferenceChanged-=OnTheme;
                 timer.Stop();
                 pulse.Stop();
                 NetworkChange.NetworkAddressChanged -= Changed;
@@ -132,8 +228,14 @@ internal sealed class PanelForm : Form
         }
     }
     protected override void Dispose(bool disposing) {
-        if (disposing) { timer.Dispose(); pulse.Dispose(); }
+        if (disposing) { timer.Dispose(); pulse.Dispose(); feedbackTimer.Dispose(); updateTimer.Dispose(); }
         base.Dispose(disposing);
+    }
+    async Task CheckUpdates() {
+        var version=await Task.Run(()=>Updates.Check());
+        if(IsDisposed || version==null || version==discovered) return;
+        discovered=version;
+        Render();
     }
     async void StartMonitoring() {
         if (IsDisposed) return;
@@ -141,6 +243,7 @@ internal sealed class PanelForm : Form
         NetworkChange.NetworkAvailabilityChanged += Changed;
         SystemEvents.PowerModeChanged += Power;
         await RefreshRows();
+        if(!IsDisposed) await CheckUpdates();
     }
     void Changed(object sender, EventArgs args) {
         try { BeginInvoke((Action)Schedule); } catch (InvalidOperationException) {}
@@ -159,15 +262,15 @@ internal sealed class PanelForm : Form
         using(var path=Rounded(MarginDip,18,CardWidth,bannerHeight,14))
         using(var fill=new SolidBrush(title.BackColor)) g.FillPath(fill,path);
         using(var path=Rounded(MarginDip,listTop,CardWidth,listHeight,12))
-        using(var line=new Pen(Color.FromArgb(222,229,238))) {
-            g.FillPath(Brushes.White,path);
+        using(var line=new Pen(border)) {
+            using(var bg=new SolidBrush(surface)) g.FillPath(bg,path);
             g.DrawPath(line,path);
         }
-        var color=initial ? blue : failed || warning ? orange : green;
+        var color=initial || changing ? blue : failed || warning ? orange : green;
         var state=g.Save();
         g.TranslateTransform(63,18+bannerHeight/2);
         using(var halo=new SolidBrush(Color.FromArgb(23,color))) g.FillEllipse(halo,-31,-31,62,62);
-        if(initial) {
+        if(initial || changing) {
             using(var spinner=new Pen(blue,4){StartCap=LineCap.Round,EndCap=LineCap.Round})
                 g.DrawArc(spinner,-16,-16,32,32,angle,262);
         } else {
@@ -203,7 +306,7 @@ internal sealed class PanelForm : Form
         var row=rows[e.Index];
         var b=e.Bounds;
         var g=e.Graphics;
-        using(var fill=new SolidBrush(hot==e.Index ? Color.FromArgb(242,247,255) : Color.White)) g.FillRectangle(fill,b);
+        using(var fill=new SolidBrush(hot==e.Index || expanded==row.Id ? hover : surface)) g.FillRectangle(fill,b);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
         var state=g.Save();
@@ -218,21 +321,44 @@ internal sealed class PanelForm : Form
                 g.DrawLine(pen,0,4,0,7); g.DrawLine(pen,-4,7,4,7);
             }
             g.TranslateTransform(b.Width/scale-34,0);
+            if(expanded==row.Id) g.RotateTransform(90);
             g.DrawLines(pen,new[]{new Point(-2,-4),new Point(2,0),new Point(-2,4)});
         }
         g.Restore(state);
         TextRenderer.DrawText(g,row.Name,e.Font,new Rectangle(P(37),b.Y,b.Width-P(199),b.Height),ink,flags);
         var color=row.Global ? orange : row.Enabled==false ? green : muted;
         TextRenderer.DrawText(g,Status(row),e.Font,new Rectangle(b.Width-P(158),b.Y,P(125),b.Height),color,flags|TextFormatFlags.Right);
-        if (e.Index<rows.Count-1) g.DrawLine(Pens.AliceBlue,P(36),b.Bottom-1,b.Width-P(10),b.Bottom-1);
+        if (e.Index<rows.Count-1) using(var line=new Pen(border)) g.DrawLine(line,P(36),b.Bottom-1,b.Width-P(10),b.Bottom-1);
         e.DrawFocusRectangle();
     }
     void Details() {
         int i=list.SelectedIndex;
         if (i<0 || i>=rows.Count) return;
         var r=rows[i];
-        MessageBox.Show(this, Status(r) + (r.Enabled.HasValue || initial ? "" : T(" · 只读"," · Read-only")) +
-            "\n\n" + String.Join("\n",r.Addresses.Select(a=>a.ToString())),r.Name);
+        expanded=expanded==r.Id ? (Guid?)null : r.Id;
+        Render();
+    }
+    int DetailArea(int top) {
+        var selected=rows.FirstOrDefault(r=>r.Id==expanded);
+        bool show=selected!=null;
+        selectedInfo.Visible=show;
+        bool editable=show && selected.Enabled.HasValue && !initial && !failed;
+        individual.Visible=editable;
+        if(!show) { expanded=null; return top; }
+        selectedInfo.Text=selected.Name+"  ·  "+(editable ? Status(selected) : T("只读","Read-only"))+
+            "\n"+(selected.Addresses.Length==0 ? T("无 IPv6 地址","No IPv6 address") :
+                String.Join("\n",selected.Addresses.Select(a=>a.ToString())));
+        selectedInfo.AutoEllipsis=true;
+        int h=Math.Min(106,Math.Max(52,20+18*selected.Addresses.Length));
+        Place(selectedInfo,25,top+6,editable?278:414,h);
+        if(editable) {
+            individual.Enabled=!busy;
+            individual.BackColor=busy ? subdued : blue;
+            individual.Text=selected.Enabled.Value ? T("关闭 IPv6","Disable IPv6") : T("开启 IPv6","Enable IPv6");
+            Place(individual,308,top+6+(h-34)/2,132,34);
+            using(var shape=Rounded(0,0,individual.Width,individual.Height,P(7))) individual.Region=new Region(shape);
+        }
+        return top+h+6;
     }
     void PlaceButton(Button button, int x, int y, int width) {
         Place(button,x,y,width,42);
@@ -252,6 +378,8 @@ internal sealed class PanelForm : Form
         bool both=canAct && canEnable;
         title.BackColor=note.BackColor=initial ? Color.FromArgb(230,240,255) :
             failed || warning ? Color.FromArgb(255,243,225) : Color.FromArgb(224,247,239);
+        if(dark) title.BackColor=note.BackColor=initial ? Color.FromArgb(28,47,76) :
+            failed || warning ? Color.FromArgb(66,48,34) : Color.FromArgb(22,57,53);
         title.Text=initial ? T("正在检测 IPv6","Checking IPv6") :
             failed ? T("检测失败","Check failed") :
             warning ? T("检测到公网 IPv6","Public IPv6 detected") :
@@ -275,7 +403,14 @@ internal sealed class PanelForm : Form
         listTop=18+bannerHeight+56;
         Place(section,20,listTop-37,235,30);
         Place(monitor,265,listTop-37,179,30);
-        int count=Math.Min(5,Math.Max(1,rows.Count));
+        int maxRows=5;
+        if(!preview) {
+            int available=(int)(Screen.FromControl(this).WorkingArea.Height/scale);
+            int reserved=listTop+72+(expanded.HasValue?112:0)+((canAct||canEnable)?108:0)
+                +(discovered!=null?30:0)+(feedback.Text.Length>0?30:0);
+            maxRows=Math.Max(1,Math.Min(5,(available-reserved)/RowDip));
+        }
+        int count=Math.Min(maxRows,Math.Max(1,rows.Count));
         listHeight=(int)Math.Ceiling(count*list.ItemHeight/scale)+4;
         Place(list,27,listTop+2,410,listHeight-4);
         list.Height=count*list.ItemHeight;
@@ -284,20 +419,30 @@ internal sealed class PanelForm : Form
             failed ? T("暂时无法读取网卡","Adapters unavailable") : T("暂无网卡","No adapters");
         empty.Visible=rows.Count==0;
         list.Visible=rows.Count>0;
+        int previousTop=Math.Max(0,list.TopIndex);
         list.BeginUpdate();
         hot=-1;
         list.Items.Clear();
         foreach(var row in rows) list.Items.Add(row.Name+" "+Status(row));
+        if(rows.Count>0) {
+            list.TopIndex=Math.Min(previousTop,rows.Count-1);
+            if(expanded.HasValue) list.SelectedIndex=rows.FindIndex(r=>r.Id==expanded);
+        }
         list.EndUpdate();
-        int bottom=listTop+listHeight;
+        int bottom=DetailArea(listTop+listHeight);
+        feedback.Visible=feedback.Text.Length>0;
+        if(feedback.Text.Length>0) {
+            Place(feedback,12,bottom+5,440,26);
+            bottom+=31;
+        }
         action.Visible=canAct;
         action.Enabled=canAct && !busy;
-        action.BackColor=blue;
+        action.BackColor=busy?subdued:blue;
         action.Text=restore ? T("一键恢复 IPv6","Restore IPv6") : T("一键关闭 IPv6","Disable IPv6");
         enable.Visible=canEnable;
         enable.Enabled=canEnable && !busy;
-        enable.BackColor=both ? Color.FromArgb(225,236,254) : blue;
-        enable.ForeColor=both ? Color.FromArgb(19,82,177) : Color.White;
+        enable.BackColor=busy ? subdued : both ? hover : blue;
+        enable.ForeColor=both ? release.LinkColor : Color.White;
         enable.Text=T("一键开启 IPv6","Enable IPv6");
         bool readOnly=ready && warning && !canAct;
         hint.Visible=canAct || canEnable || readOnly;
@@ -320,9 +465,15 @@ internal sealed class PanelForm : Form
                 hint.Text=T("仅重新开启本工具关闭的网卡，请先接回已拔出的网卡。","Only recorded adapters are restored. Reconnect missing adapters first.");
             else
                 hint.Text=T("仅关闭有公网 IPv6 的物理网卡，网络可能短暂中断。","Only physical adapters with public IPv6 are changed.\nYour connection may briefly drop.");
-            int h=hint.Text.Contains("\n")?38:22;
+            int h=hint.Text.Contains("\n") || TextRenderer.MeasureText(hint.Text,hint.Font).Width>P(434)?38:22;
             Place(hint,12,bottom+9,440,h);
             bottom+=h+5;
+        }
+        release.Visible=discovered!=null;
+        if(discovered!=null) {
+            release.Text=T("有新版本 v","Update available · v")+discovered+T("，查看发布页"," · View release");
+            Place(release,20,bottom+4,CardWidth,26);
+            bottom+=30;
         }
         ClientSize=new Size(P(WidthDip),P(bottom+20));
         if (Visible) {
@@ -337,10 +488,11 @@ internal sealed class PanelForm : Form
         if (busy) { pending=true; return; }
         busy=true;
         monitor.Text=T("检测中","Checking");
+        individual.Enabled=false;
         enable.Enabled=false;
-        enable.BackColor=Color.FromArgb(227,235,246);
+        enable.BackColor=subdued;
         action.Enabled=false;
-        action.BackColor=Color.FromArgb(227,235,246);
+        action.BackColor=subdued;
         Invalidate();
         try {
             saved=Network.Saved();
@@ -356,7 +508,7 @@ internal sealed class PanelForm : Form
             if (IsDisposed) return;
             rows=complete;
             failed=false;
-        } catch { failed=true; }
+        } catch(Exception ex) { failed=true; Diagnostics.Log("scan.failed",ex.HResult); }
         if (IsDisposed) return;
         pulse.Stop();
         initial=false;
@@ -365,34 +517,48 @@ internal sealed class PanelForm : Form
         if (pending || failed) { timer.Interval=pending ? 850 : 15000; pending=false; Schedule(); }
         else timer.Interval=850;
     }
-    async Task Toggle(bool quit, bool enableAll=false) {
-        if (busy || preview) return;
-        bool restore=saved.Count>0;
-        var ids=enableAll ? Network.Disabled(rows) : restore ? new HashSet<Guid>(saved) : Network.Targets(rows);
+    async Task Toggle(bool quit, bool enableAll=false, Adapter single=null) {
+        if (busy || preview || failed || initial) return;
+        bool restore=single==null && !enableAll && saved.Count>0;
+        var ids=single!=null ? new HashSet<Guid>{single.Id} : enableAll ? Network.Disabled(rows) :
+            restore ? new HashSet<Guid>(saved) : Network.Targets(rows);
         if (ids.Count==0) return;
+        string mode=restore?"Restore":enableAll?"Enable":single==null?"Disable":"DisableOne";
         changing=busy=true;
-        enable.Enabled=false;
-        enable.BackColor=Color.FromArgb(227,235,246);
-        action.Enabled=false;
-        action.BackColor=Color.FromArgb(227,235,246);
-        (enableAll ? enable : action).Text=T("正在应用…","Applying…");
-        Invalidate();
+        feedbackTimer.Stop();
+        pulse.Start();
+        feedback.ForeColor=muted;
+        feedback.Text=restore ? T("正在恢复并验证…","Restoring and verifying…") :
+            enableAll ? T("正在开启并验证…","Enabling and verifying…") : T("正在关闭并验证…","Disabling and verifying…");
+        Render();
         string error=null;
         try {
-            await Task.Run(delegate {
-                if (enableAll) Network.Enable(ids);
-                else Network.Change(ids,restore);
-            });
+            var result=await Task.Run(()=>Network.Apply(mode,ids,single!=null));
+            rows=result;
+            saved=Network.Saved();
+            Diagnostics.Log("verified."+mode,ids.Count);
+        } catch(Exception e) {
+            var native=e as System.ComponentModel.Win32Exception;
+            var operation=e as OperationFailure;
+            int code=native!=null ? native.NativeErrorCode : operation!=null ? operation.Code : e.HResult;
+            Diagnostics.Log("error."+mode,code);
+            if(code==1223) error=T("已取消授权，未应用更改。","Authorization cancelled. No changes applied.");
+            else if(code==5 && operation!=null) error=T("部分网卡不可用，请接回后重试。","Reconnect the missing adapters and retry.");
+            else if(code==5 || code==8 || e is UnauthorizedAccessException) error=T("权限不足，请联系管理员。","Access denied. Contact your administrator.");
+            else if(code==3) error=T("网络状态已变化，请检查网卡后重试。","Adapters changed. Review and retry.");
+            else if(e is TimeoutException) error=T("验证超时，请检查网卡状态。","Timed out. Check adapter status.");
+            else error=T("未能验证全部更改，请检查网卡及权限。","Check network adapters and permissions. Some changes could not be verified.");
         }
-        catch (System.ComponentModel.Win32Exception e) {
-            error=e.NativeErrorCode==1223 ? T("已取消授权。","Authorization cancelled.") : e.Message;
-        }
-        catch { error=T("未能完成所有更改。请检查网卡、管理员权限及恢复记录。","Some changes could not be verified. Check adapters, permissions and recovery records."); }
-        busy=false;
-        await RefreshRows();
-        changing=false;
-        if (error!=null) MessageBox.Show(this,error,Text);
-        else if (quit && !failed && saved.Count==0) { exiting=true; Close(); }
+        pulse.Stop();
+        changing=busy=false;
+        feedback.ForeColor=error==null ? green : orange;
+        feedback.Text=error ?? (restore ? T("已恢复 IPv6","IPv6 restored") : enableAll ? T("已开启 IPv6","IPv6 enabled") : T("已关闭 IPv6","IPv6 disabled"));
+        if(single!=null && error==null) feedback.Text=single.Name+" · "+feedback.Text;
+        feedback.AutoEllipsis=true;
+        Render();
+        feedbackTimer.Start();
+        if(error==null && quit && saved.Count==0) { exiting=true; Close(); return; }
+        if(error!=null || pending) { pending=false; Schedule(); }
     }
     void OnClosing(object sender, FormClosingEventArgs e) {
         if (exiting || e.CloseReason==CloseReason.WindowsShutDown) return;
@@ -407,6 +573,13 @@ internal sealed class PanelForm : Form
             if (busy) MessageBox.Show(this,T("检测中，请稍后再试。","A check is running. Please try again shortly."),Text);
             else BeginInvoke((Action)(async ()=>await Toggle(true)));
         }
+    }
+    public void PreviewDetail(List<Adapter> sample, string file, bool updating=false) {
+        expanded=sample[0].Id;
+        if(updating) { discovered="0.3.0"; feedback.Text=T("已开启 IPv6","IPv6 enabled"); }
+        Preview(sample,file);
+        if(!individual.Visible || individual.Bottom>ClientSize.Height || !selectedInfo.Visible)
+            throw new InvalidOperationException("Missing per-adapter controls");
     }
     public void Preview(List<Adapter> sample, string file, params Guid[] recorded) {
         if (!preview) throw new InvalidOperationException();

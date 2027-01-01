@@ -8,6 +8,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Reflection;
 using Microsoft.Win32;
+using System.Management;
 
 internal sealed class Adapter
 {
@@ -51,7 +52,7 @@ internal static class Network
 
     public static string Script(string mode, IEnumerable<Guid> ids)
     {
-        if (mode != "Read" && mode != "Restore" && mode != "Enable" && mode != "Disable") throw new ArgumentException();
+        if (mode != "DisableOne" && mode != "Read" && mode != "Restore" && mode != "Enable" && mode != "Disable") throw new ArgumentException();
         using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Adapters.ps1")))
             return reader.ReadToEnd().Replace("__MODE__", mode)
                 .Replace("__IDS__", String.Join(",", ids.Select(id => "'" + id.ToString("D") + "'")));
@@ -73,6 +74,32 @@ internal static class Network
             info.RedirectStandardOutput = true;
         }
         return info;
+    }
+
+    static Dictionary<Guid,bool> NativeBindings()
+    {
+        var physical = new Dictionary<string,Guid>(StringComparer.OrdinalIgnoreCase);
+        var bindings = new Dictionary<Guid,bool>();
+        const string scope=@"root\StandardCimv2";
+        var options=new EnumerationOptions { Timeout=TimeSpan.FromSeconds(5), Rewindable=false };
+        using(var search=new ManagementObjectSearcher(new ManagementScope(scope),new ObjectQuery(
+            "SELECT InterfaceDescription, InterfaceGuid FROM MSFT_NetAdapter WHERE HardwareInterface=TRUE AND Virtual=FALSE AND Hidden=FALSE"),options))
+        using(var items=search.Get())
+            foreach(ManagementObject item in items) using(item) {
+                Guid id;
+                if(Guid.TryParse((string)item["InterfaceGuid"],out id)) physical.Add((string)item["InterfaceDescription"],id);
+            }
+        if(physical.Count==0) return bindings;
+        using(var search=new ManagementObjectSearcher(new ManagementScope(scope),new ObjectQuery(
+            "SELECT InterfaceDescription, Enabled FROM MSFT_NetAdapterBindingSettingData WHERE ComponentID='ms_tcpip6'"),options))
+        using(var items=search.Get())
+            foreach(ManagementObject item in items) using(item) {
+                Guid id;
+                if(physical.TryGetValue((string)item["InterfaceDescription"],out id))
+                    bindings.Add(id,(bool)item["Enabled"]);
+            }
+        if(bindings.Count!=physical.Count) throw new InvalidOperationException();
+        return bindings;
     }
 
     static Dictionary<Guid,bool> Bindings()
@@ -97,7 +124,13 @@ internal static class Network
 
     public static List<Adapter> Scan()
     {
-        return ReadAddresses(Bindings());
+        Dictionary<Guid,bool> bindings;
+        try { bindings=NativeBindings(); }
+        catch(Exception e) {
+            Diagnostics.Log("scan.fallback",e.HResult);
+            bindings=Bindings();
+        }
+        return ReadAddresses(bindings);
     }
 
     // Show addresses without waiting for PowerShell. Unverified rows are read-only.
@@ -155,42 +188,63 @@ internal static class Network
         return Remaining(saved, rows.Where(r => requested.Contains(r.Id)));
     }
 
-    public static void Enable(HashSet<Guid> ids)
+    public static bool Valid(string mode, HashSet<Guid> ids, HashSet<Guid> saved,
+        List<Adapter> rows, bool single)
     {
-        if (ids.Count == 0 || !Disabled(Scan()).SetEquals(ids)) throw new InvalidOperationException();
-        int result;
-        using (var child = Process.Start(Info("Enable", ids))) {
-            child.WaitForExit();
-            result = child.ExitCode;
+        if(ids.Count==0) return false;
+        if(single) {
+            if(ids.Count!=1) return false;
+            var row=rows.FirstOrDefault(r=>ids.Contains(r.Id));
+            return row!=null && ((mode=="DisableOne" && row.Enabled==true) ||
+                (mode=="Enable" && row.Enabled==false));
         }
-        System.Threading.Thread.Sleep(1200);
-        var rows = Scan();
-        var saved = Saved();
-        var remaining = AfterEnable(saved, ids, rows);
-        if (!remaining.SetEquals(saved)) Save(remaining);
-        if (result != 0 || Remaining(ids, rows).Count != 0) throw new InvalidOperationException();
+        if(mode=="Restore") return saved.SetEquals(ids);
+        if(mode=="Disable") return saved.Count==0 && Targets(rows).SetEquals(ids);
+        return mode=="Enable" && Disabled(rows).SetEquals(ids);
     }
 
-    public static void Change(HashSet<Guid> ids, bool restore)
+    public static HashSet<Guid> Journal(HashSet<Guid> prior, HashSet<Guid> ids, bool disable, List<Adapter> rows)
     {
-        var saved = Saved();
-        if (ids.Count == 0 || (restore ? !saved.SetEquals(ids) :
-            (saved.Count != 0 || !Targets(Scan()).SetEquals(ids)))) throw new InvalidOperationException();
-        if (!restore) Save(ids);
-        int result;
+        var next=new HashSet<Guid>(prior);
+        if(disable) next.UnionWith(ids);
+        return AfterEnable(next,ids,rows);
+    }
+
+    public static List<Adapter> Apply(string mode, HashSet<Guid> ids, bool single)
+    {
+        var saved=Saved();
+        if(!Valid(mode,ids,saved,Scan(),single)) throw new OperationFailure(3);
+        bool disable=mode=="Disable" || mode=="DisableOne";
+        // Flush the union before elevation. A cancellation must preserve earlier changes.
+        if(disable) Save(saved.Union(ids));
         Process child;
-        try { child = Process.Start(Info(restore ? "Restore" : "Disable", ids)); }
+        try { child=Process.Start(Info(mode,ids)); }
         catch {
-            if (!restore) Save(new Guid[0]);
+            if(disable) Save(saved);
             throw;
         }
-        using (child) { child.WaitForExit(); result = child.ExitCode; }
-        System.Threading.Thread.Sleep(1200);
-        var rows = Scan();
-        var remaining = Remaining(ids, rows);
-        Save(remaining);
-        if (result != 0 || (restore ? remaining.Count != 0 :
-            !ids.All(id => rows.Any(r => r.Id == id && r.Enabled == false))))
-            throw new InvalidOperationException();
+        int result;
+        using(child) {
+            if (!child.WaitForExit(90000)) throw new TimeoutException();
+            result=child.ExitCode;
+        }
+        List<Adapter> rows=null;
+        bool confirmed=false;
+        for(int i=0;i<4;i++) {
+            if(i!=0) System.Threading.Thread.Sleep(350*i);
+            rows=Scan();
+            confirmed=disable ? ids.IsSubsetOf(Disabled(rows)) : Remaining(ids,rows).Count==0;
+            if (confirmed || result!=0) break;
+        }
+        var next=Journal(saved,ids,disable,rows);
+        if(disable || !saved.SetEquals(next)) Save(next);
+        if(result!=0 || !confirmed) throw new OperationFailure(result==0 ? 7 : result);
+        return rows;
     }
+}
+
+internal sealed class OperationFailure : Exception
+{
+    public readonly int Code;
+    public OperationFailure(int code) { Code=code; }
 }

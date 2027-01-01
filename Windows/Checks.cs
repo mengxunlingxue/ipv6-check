@@ -18,6 +18,10 @@ internal static class Checks
     static void Main()
     {
         Application.EnableVisualStyles();
+        Check(Updates.NewVersion(@"{""tag_name"":""v0.10.0""}")=="0.10.0");
+        foreach(var json in new [] { @"{""tag_name"":""v0.2.0""}", @"{""tag_name"":""1.0.0-beta""}",
+            @"{""tag_name"":""1.1.1"",""prerelease"":true}", @"{""tag_name"":""2.0.0"",""draft"":true}" })
+            Check(Updates.NewVersion(json)==null);
         var wifi=Row("Wi-Fi","2001:db8::1",true);
         wifi.Wireless=true;
         var lan=Row("Ethernet","fe80::2",true);
@@ -26,6 +30,16 @@ internal static class Checks
         Check(Network.Targets(rows).SetEquals(new [] {wifi.Id}));
         foreach(var s in new [] {"::1","fd00::2","fe80::9","::ffff:192.0.2.2","192.0.2.2"})
             Check(!Adapter.IsGlobal(IPAddress.Parse(s)));
+        var one=new HashSet<Guid>{lan.Id};
+        var previous=new HashSet<Guid>{wifi.Id};
+        Check(Network.Valid("DisableOne",one,previous,rows,true));
+        Check(!Network.Valid("DisableOne",new HashSet<Guid>{vpn.Id},previous,rows,true));
+        Check(!Network.Valid("DisableOne",new HashSet<Guid>{lan.Id,wifi.Id},previous,rows,true));
+        lan.Enabled=false;
+        Check(Network.Journal(previous,one,true,rows).SetEquals(new []{wifi.Id,lan.Id}));
+        Check(Network.Valid("Enable",one,previous,rows,true));
+        lan.Enabled=true;
+        Check(Network.Journal(previous,one,false,rows).SetEquals(previous));
         var old=Row("Already off","2001:db8::9",false);
         Check(!old.Eligible);
         wifi.Up=false;
@@ -41,6 +55,10 @@ internal static class Checks
             using(var form=new PanelForm(true)) form.Preview(rows,"preview-"+language+".png");
         }
         Thread.CurrentThread.CurrentUICulture=new CultureInfo("zh-CN");
+        foreach(var scale in new []{1.25f,1.5f,2f}) {
+            using(var form=new PanelForm(true,scale,scale!=1.25f))
+                form.PreviewDetail(rows,"preview-scale-"+(int)(scale*100)+".png",scale==1.5f);
+        }
         using(var form=new PanelForm(true)) form.Preview(null,"preview-start.png");
         var ethernet=Row("以太网","fe80::3",false);
         ethernet.Addresses=new IPAddress[0];

@@ -8,7 +8,7 @@ try {
     $options=@('/nologo','/optimize+','/platform:anycpu','/codepage:65001','/win32icon:App.ico',
         '/win32manifest:app.manifest','/resource:Adapters.ps1,Adapters.ps1',
         '/r:System.dll','/r:System.Core.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
-        'Network.cs','Panel.cs')
+        '/r:System.Management.dll','/r:System.Web.Extensions.dll','Updates.cs','Network.cs','Panel.cs')
     & $compiler /target:winexe /out:../dist/windows/IPv6Check.exe @options Program.cs
     if ($LASTEXITCODE) { throw 'Windows build failed' }
     if ($Test) {
