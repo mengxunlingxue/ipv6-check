@@ -29,3 +29,34 @@ A small bilingual SwiftUI utility for macOS 13+ that watches interface addresses
 ## 界面预览
 
 直接打开 [index.html](index.html) 体验示例数据和模拟操作。[初版设计图](concept.png) 仅供参考，后续已改为自动监测。
+
+## 图标与 Developer ID 分发
+
+构建脚本从 Resources/AppIcon.png 生成 16 到 1024 像素的图标，合并为 AppIcon.icns 后写入应用资源。未设置 SIGN_IDENTITY 时仅做本地临时签名。
+
+1. 使用已加入 Apple Developer Program 的团队。若已有 Developer ID Application 证书和配套私钥，将两者导入本机登录钥匙串。否则由账户持有人在 Xcode 的 Settings → Accounts（Apple Accounts）中选择团队，进入 Manage Certificates，通过 + 创建 Developer ID Application。也可以按 [Apple 证书指南](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) 使用开发者网站和本机生成的 CSR。
+2. 执行 `security find-identity -v -p codesigning`，确认有效身份中包含 Developer ID Application。将下方占位值换成该身份的完整名称或证书指纹。
+
+```sh
+SIGN_IDENTITY='Developer ID Application: YOUR NAME (TEAMID)' ./script/build_and_run.sh --package
+codesign -dv --verbose=4 "dist/IPv6 Check.app"
+```
+
+3. 确认输出包含正确的 Developer ID Application、团队、时间戳和 runtime。首次使用时，交互式配置公证凭据并保存到钥匙串。不要提交私钥或密码。下方 submit 会将应用包提交给 Apple，确认准备分发后再运行。
+
+```sh
+xcrun notarytool store-credentials IPv6Check-notary
+xcrun notarytool submit dist/IPv6Check-macOS.zip --keychain-profile IPv6Check-notary --wait
+```
+
+4. 只有结果为 Accepted 后，才给原应用附加票据、校验并重新压缩。直接分发最后生成的 ZIP，无需重新编译。
+
+```sh
+app="dist/IPv6 Check.app"
+xcrun stapler staple "$app" &&
+xcrun stapler validate "$app" &&
+spctl --assess --type execute --verbose=4 "$app" &&
+ditto -c -k --keepParent "$app" dist/IPv6Check-macOS-notarized.zip
+```
+
+参见 [Apple 公证指南](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
