@@ -51,7 +51,7 @@ internal static class Network
 
     public static string Script(string mode, IEnumerable<Guid> ids)
     {
-        if (mode != "Read" && mode != "Restore" && mode != "Disable") throw new ArgumentException();
+        if (mode != "Read" && mode != "Restore" && mode != "Enable" && mode != "Disable") throw new ArgumentException();
         using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Adapters.ps1")))
             return reader.ReadToEnd().Replace("__MODE__", mode)
                 .Replace("__IDS__", String.Join(",", ids.Select(id => "'" + id.ToString("D") + "'")));
@@ -135,12 +135,40 @@ internal static class Network
         return new HashSet<Guid>(rows.Where(r => r.Eligible).Select(r => r.Id));
     }
 
+    // Only a confirmed physical binding can be false. Unknown/virtual rows are null.
+    public static HashSet<Guid> Disabled(IEnumerable<Adapter> rows)
+    {
+        return new HashSet<Guid>(rows.Where(r => r.Enabled == false).Select(r => r.Id));
+    }
+
     public static HashSet<Guid> Remaining(IEnumerable<Guid> ids, IEnumerable<Adapter> rows)
     {
         // Missing and unverified adapters retain a recovery record.
         var remaining = new HashSet<Guid>(ids);
         remaining.ExceptWith(rows.Where(r => r.Enabled == true).Select(r => r.Id));
         return remaining;
+    }
+
+    public static HashSet<Guid> AfterEnable(IEnumerable<Guid> saved, HashSet<Guid> requested, IEnumerable<Adapter> rows)
+    {
+        // Only retire recorded targets whose re-enablement was actually verified.
+        return Remaining(saved, rows.Where(r => requested.Contains(r.Id)));
+    }
+
+    public static void Enable(HashSet<Guid> ids)
+    {
+        if (ids.Count == 0 || !Disabled(Scan()).SetEquals(ids)) throw new InvalidOperationException();
+        int result;
+        using (var child = Process.Start(Info("Enable", ids))) {
+            child.WaitForExit();
+            result = child.ExitCode;
+        }
+        System.Threading.Thread.Sleep(1200);
+        var rows = Scan();
+        var saved = Saved();
+        var remaining = AfterEnable(saved, ids, rows);
+        if (!remaining.SetEquals(saved)) Save(remaining);
+        if (result != 0 || Remaining(ids, rows).Count != 0) throw new InvalidOperationException();
     }
 
     public static void Change(HashSet<Guid> ids, bool restore)

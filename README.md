@@ -10,6 +10,8 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 - 启动、地址或网络可用状态变化、休眠唤醒时自动扫描。点击网卡查看本机地址。2000::/3 是提示依据，不验证实际 VPN 出口。
 - 点击关闭后重新检测，并请求 UAC 授权。仅目标物理网卡的 ms_tcpip6 绑定会被调整，其他网卡仅显示。绑定变更可能短暂断网，影响依赖 IPv6 的服务，请先在测试环境验证。[Microsoft 说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)
+- **一键开启 IPv6** 会启用所有检测到已关闭 IPv6 绑定的物理网卡，包括手动或由其他软件关闭的网卡。无公网地址、仅有本地地址或网线未连接，并不代表绑定已关闭。虚拟网卡不参与操作。
+- **一键恢复 IPv6** 仅恢复本工具记录的网卡。两个操作范围相同时只显示恢复按钮，范围不同时可分别选择。成功开启的网卡会从待恢复记录中移除，暂时缺失或未成功开启的记录会保留。
 - 应用在当前用户 HKCU\Software\IPv6Check 保存待恢复的网卡 GUID，退出可选择恢复。请使用同一 Windows 用户操作。若网卡暂不可用，请接回后再恢复。删除程序前先恢复，删除 EXE 不会撤销系统更改。
 - 不安装服务，不改全局 IPv6 注册表策略。公司策略限制 PowerShell 或管理员授权时，请联系 IT。
 

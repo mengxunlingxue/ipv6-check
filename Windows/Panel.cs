@@ -14,7 +14,7 @@ internal sealed class PanelForm : Form
     readonly bool zh = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     readonly Label title = new Label(), note = new Label(), monitor = new Label(), hint = new Label();
     readonly Label section = new Label(), empty = new Label();
-    readonly Button action = new Button();
+    readonly Button action = new Button(), enable = new Button();
     readonly ListBox list = new ListBox();
     readonly Timer timer = new Timer { Interval = 850 };
     readonly Timer pulse = new Timer { Interval = 45 };
@@ -74,6 +74,7 @@ internal sealed class PanelForm : Form
         Add(title,zh ? 21 : 19,true,ink);
         Add(note,13,false,muted);
         Add(action,15,true,Color.White);
+        Add(enable,15,true,Color.White);
         Add(section,15,true,ink);
         Add(monitor,13,false,muted);
         Add(list,14,false,ink);
@@ -89,6 +90,10 @@ internal sealed class PanelForm : Form
         action.BackColor = blue;
         action.Cursor = Cursors.Hand;
         action.Click += async delegate { await Toggle(false); };
+        enable.FlatStyle=FlatStyle.Flat;
+        enable.FlatAppearance.BorderSize=0;
+        enable.Cursor=Cursors.Hand;
+        enable.Click += async delegate { await Toggle(false,true); };
         list.BorderStyle = BorderStyle.None;
         list.IntegralHeight = false;
         list.DrawMode = DrawMode.OwnerDrawFixed;
@@ -187,9 +192,9 @@ internal sealed class PanelForm : Form
     }
 
     string Status(Adapter r) {
+        if (r.Enabled==false && !r.Global) return T("已关闭","Disabled");
         if (!r.Up) return T("未连接","Disconnected");
         if (r.Global) return T("公网 IPv6","Public IPv6");
-        if (r.Enabled == false) return T("已关闭","Disabled");
         if (r.Addresses.Length == 0) return initial ? T("核对中…","Checking…") : T("无 IPv6","No IPv6");
         return r.Addresses.All(a => a.IsIPv6LinkLocal) ? T("仅本地链路","Link-local only") : T("本地 IPv6","Local IPv6");
     }
@@ -229,12 +234,22 @@ internal sealed class PanelForm : Form
         MessageBox.Show(this, Status(r) + (r.Enabled.HasValue || initial ? "" : T(" · 只读"," · Read-only")) +
             "\n\n" + String.Join("\n",r.Addresses.Select(a=>a.ToString())),r.Name);
     }
+    void PlaceButton(Button button, int x, int y, int width) {
+        Place(button,x,y,width,42);
+        using(var shape=Rounded(0,0,button.Width,button.Height,P(9)))
+            button.Region=new Region(shape);
+    }
     void Render() {
         SuspendLayout();
         warning=rows.Any(r=>r.Global);
         bool restore=saved.Count>0;
         bool verified=restore && saved.All(id=>rows.Any(r=>r.Id==id && r.Enabled==false));
-        bool canAct=!initial && !failed && (restore || rows.Any(r=>r.Eligible));
+        var disabled=Network.Disabled(rows);
+        bool ready=!initial && !failed;
+        bool canAct=ready && (restore || rows.Any(r=>r.Eligible));
+        // An exact match is one operation: the existing Restore button re-enables all.
+        bool canEnable=ready && disabled.Count>0 && !disabled.SetEquals(saved);
+        bool both=canAct && canEnable;
         title.BackColor=note.BackColor=initial ? Color.FromArgb(230,240,255) :
             failed || warning ? Color.FromArgb(255,243,225) : Color.FromArgb(224,247,239);
         title.Text=initial ? T("正在检测 IPv6","Checking IPv6") :
@@ -246,6 +261,7 @@ internal sealed class PanelForm : Form
             failed ? T("请检查 Windows PowerShell 和网络服务。\n稍后将自动重试。","Check PowerShell and network services.\nRetrying automatically.") :
             warning ? T("使用飞连VPN时，IPv6地址不在公司IP白名单内。\n请关闭IPv6使用。","IPv6 addresses are not on the company’s IP allowlist.\nPlease disable IPv6 when using Feilian VPN.") :
             restore ? T("已保留原有设置，随时可以恢复。","You can restore your previous settings.") :
+            canEnable ? T("检测到 "+disabled.Count+" 张物理网卡已关闭 IPv6。","Physical adapters with IPv6 disabled: "+disabled.Count) :
             rows.Count==0 ? T("未找到可显示的网卡。","No adapters to display.") :
             T("无需操作，网络变化时会自动检测。","No action needed. Network changes trigger a check.");
         monitor.Text=busy || initial ? T("检测中","Checking") : failed ? T("等待重试","Retrying") : T("自动监测中","Monitoring");
@@ -278,17 +294,32 @@ internal sealed class PanelForm : Form
         action.Enabled=canAct && !busy;
         action.BackColor=blue;
         action.Text=restore ? T("一键恢复 IPv6","Restore IPv6") : T("一键关闭 IPv6","Disable IPv6");
-        bool readOnly=!initial && !failed && warning && !canAct;
-        hint.Visible=canAct || readOnly;
-        if (canAct) {
-            Place(action,20,bottom+18,CardWidth,42);
-            using(var shape=Rounded(0,0,action.Width,action.Height,P(9))) action.Region=new Region(shape);
+        enable.Visible=canEnable;
+        enable.Enabled=canEnable && !busy;
+        enable.BackColor=both ? Color.FromArgb(225,236,254) : blue;
+        enable.ForeColor=both ? Color.FromArgb(19,82,177) : Color.White;
+        enable.Text=T("一键开启 IPv6","Enable IPv6");
+        bool readOnly=ready && warning && !canAct;
+        hint.Visible=canAct || canEnable || readOnly;
+        if (canAct || canEnable) {
+            int width=both ? (CardWidth-12)/2 : CardWidth;
+            if (canAct) PlaceButton(action,20,bottom+18,width);
+            if (canEnable) PlaceButton(enable,20+CardWidth-width,bottom+18,width);
             bottom+=60;
         }
-        if (canAct || readOnly) {
-            hint.Text=readOnly ? T("当前公网地址仅来自只读网卡。","Only read-only adapters have public IPv6.") :
-                restore ? T("仅恢复本工具关闭的网卡，请先接回已拔出的网卡。","Reconnect missing adapters before restoring.") :
-                T("仅关闭有公网 IPv6 的物理网卡，网络可能短暂中断。","Only physical adapters with public IPv6 are changed.\nYour connection may briefly drop.");
+        if (canAct || canEnable || readOnly) {
+            if (both && restore)
+                hint.Text=T("恢复仅限本工具记录的网卡。开启将启用全部已关闭的物理网卡。","Restore affects recorded adapters only.\nEnable turns IPv6 on for all disabled physical adapters.");
+            else if (both)
+                hint.Text=T("关闭仅针对有公网 IPv6 的物理网卡。开启针对全部已关闭的物理网卡。","Disable targets physical adapters with public IPv6.\nEnable targets all disabled physical adapters.");
+            else if (canEnable)
+                hint.Text=T("将开启所有已关闭 IPv6 的物理网卡，网络可能短暂中断。","Enable IPv6 on all disabled physical adapters.\nYour connection may briefly drop.");
+            else if (readOnly)
+                hint.Text=T("当前公网地址仅来自只读网卡。","Only read-only adapters have public IPv6.");
+            else if (restore)
+                hint.Text=T("仅重新开启本工具关闭的网卡，请先接回已拔出的网卡。","Only recorded adapters are restored. Reconnect missing adapters first.");
+            else
+                hint.Text=T("仅关闭有公网 IPv6 的物理网卡，网络可能短暂中断。","Only physical adapters with public IPv6 are changed.\nYour connection may briefly drop.");
             int h=hint.Text.Contains("\n")?38:22;
             Place(hint,12,bottom+9,440,h);
             bottom+=h+5;
@@ -306,6 +337,8 @@ internal sealed class PanelForm : Form
         if (busy) { pending=true; return; }
         busy=true;
         monitor.Text=T("检测中","Checking");
+        enable.Enabled=false;
+        enable.BackColor=Color.FromArgb(227,235,246);
         action.Enabled=false;
         action.BackColor=Color.FromArgb(227,235,246);
         Invalidate();
@@ -332,18 +365,25 @@ internal sealed class PanelForm : Form
         if (pending || failed) { timer.Interval=pending ? 850 : 15000; pending=false; Schedule(); }
         else timer.Interval=850;
     }
-    async Task Toggle(bool quit) {
+    async Task Toggle(bool quit, bool enableAll=false) {
         if (busy || preview) return;
         bool restore=saved.Count>0;
-        var ids=restore ? new HashSet<Guid>(saved) : Network.Targets(rows);
+        var ids=enableAll ? Network.Disabled(rows) : restore ? new HashSet<Guid>(saved) : Network.Targets(rows);
         if (ids.Count==0) return;
         changing=busy=true;
+        enable.Enabled=false;
+        enable.BackColor=Color.FromArgb(227,235,246);
         action.Enabled=false;
         action.BackColor=Color.FromArgb(227,235,246);
-        action.Text=T("正在应用…","Applying…");
+        (enableAll ? enable : action).Text=T("正在应用…","Applying…");
         Invalidate();
         string error=null;
-        try { await Task.Run(()=>Network.Change(ids,restore)); }
+        try {
+            await Task.Run(delegate {
+                if (enableAll) Network.Enable(ids);
+                else Network.Change(ids,restore);
+            });
+        }
         catch (System.ComponentModel.Win32Exception e) {
             error=e.NativeErrorCode==1223 ? T("已取消授权。","Authorization cancelled.") : e.Message;
         }
@@ -379,7 +419,9 @@ internal sealed class PanelForm : Form
         Show();
         Application.DoEvents();
         bool expectAction=sample!=null && (recorded.Length>0 || sample.Any(r=>r.Eligible));
-        if (action.Visible!=expectAction || title.Text.Length==0 || note.Text.Length==0 ||
+        bool expectEnable=sample!=null && sample.Any(r=>r.Enabled==false) &&
+            !new HashSet<Guid>(recorded).SetEquals(sample.Where(r=>r.Enabled==false).Select(r=>r.Id));
+        if (enable.Visible!=expectEnable || (expectEnable && !enable.Enabled) || action.Visible!=expectAction || title.Text.Length==0 || note.Text.Length==0 ||
             (initial && !empty.Visible) || listHeight> PaddedRowLimit())
             throw new InvalidOperationException("Unexpected startup or adapter layout");
         using (var image=new Bitmap(Width,Height)) {

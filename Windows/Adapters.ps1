@@ -19,7 +19,7 @@ try {
         }
         if ($ids -notcontains $id) { continue }
         $matched++
-        if ($mode -eq 'Restore') {
+        if ($mode -eq 'Restore' -or $mode -eq 'Enable') {
             if (!$binding[0].Enabled) {
                 Enable-NetAdapterBinding -InputObject $binding[0] -Confirm:$false
             }
