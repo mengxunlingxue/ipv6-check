@@ -4,6 +4,8 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 面向 Windows 和 macOS 的中英文 IPv6 检测工具。应用运行时监听网络变化，退出后没有常驻服务。界面跟随系统首选语言。
 
+[下载 macOS 版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-macOS.zip) · [下载 Windows 版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-Windows.zip) · [最新发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/latest) · [SHA-256 校验清单](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/SHA256SUMS.txt)
+
 ## 0.2.1 使用说明
 
 - 主界面固定显示 **一键开启 IPv6** 和 **一键关闭 IPv6**。两个按钮都作用于所有可管理的物理网卡，包括未连接、没有地址或只有本地地址的网卡。VPN、虚拟网卡和无法确认身份的接口只读。
@@ -27,7 +29,9 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 ## Windows 免安装版
 
-适用于 Windows 10 / 11，依赖 .NET Framework 4.8、Windows PowerShell 5.1 和 NetAdapter 模块。通过 [Windows 构建记录](https://github.com/mengxunlingxue/ipv6-check/actions/workflows/windows.yml) 选择通过测试的构建，在 Artifacts 下载 IPv6Check-Windows 并解压，运行 IPv6Check.exe。程序未签名，企业策略可能阻止运行。
+适用于 Windows 10 / 11，依赖 .NET Framework 4.8、Windows PowerShell 5.1 和 NetAdapter 模块。[下载 Windows 免安装版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-Windows.zip)，解压后运行 `IPv6Check.exe`。程序未签名，企业策略可能阻止运行。
+
+如需校验下载文件，请在 PowerShell 执行 `Get-FileHash .\IPv6Check-Windows.zip -Algorithm SHA256`，将结果与同版本 `SHA256SUMS.txt` 中的 Windows 条目对照。
 
 - 启动、地址或网络可用状态变化、休眠唤醒时自动扫描。点击网卡查看本机地址。2000::/3 是提示依据，不验证实际 VPN 出口。
 - 点击关闭后重新检测，并请求 UAC 授权。仅目标物理网卡的 ms_tcpip6 绑定会被调整，其他网卡仅显示。绑定变更可能短暂断网，影响依赖 IPv6 的服务，请先在测试环境验证。[Microsoft 说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)
@@ -44,7 +48,7 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。解压后将 `IPv6 Check.app` 拖入「应用程序」。v0.2.1 已使用 Developer ID Application 签名并通过 Apple 公证，应用内已附加公证票据。
 
-如需校验下载文件，请将 ZIP 和校验文件放在同一目录，在该目录执行 `shasum -a 256 -c SHA256SUMS.txt`。
+如需校验下载文件，请将 ZIP 和校验文件放在同一目录，在该目录执行 `grep '  IPv6Check-macOS\.zip$' SHA256SUMS.txt | shasum -a 256 -c -`。
 
 本版已通过 11 项逻辑与本机只读测试、Apple Silicon 窗口启动测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
 
@@ -91,7 +95,7 @@ xcrun notarytool store-credentials IPv6Check-notary
 xcrun notarytool submit dist/IPv6Check-macOS.zip --keychain-profile IPv6Check-notary --wait
 ```
 
-4. 只有结果为 Accepted 后，才给原应用附加票据、校验并重新压缩。直接分发最后生成的 ZIP，无需重新编译。
+4. 只有结果为 Accepted 后，才给原应用附加票据、校验并重新压缩。保留最后生成的 ZIP，按下方双平台流程发布。
 
 ```sh
 app="dist/IPv6 Check.app"
@@ -102,3 +106,27 @@ ditto -c -k --keepParent "$app" dist/IPv6Check-macOS-notarized.zip
 ```
 
 参见 [Apple 公证指南](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
+
+## 同时发布 macOS 和 Windows
+
+每个版本都在同一个 GitHub Release 中提供 `IPv6Check-macOS.zip`、`IPv6Check-Windows.zip` 和 `SHA256SUMS.txt`。两端客户端都查询最新正式版，因此必须在公开之前备齐三个附件。
+
+1. 同步两端版本号并推送源码。用同一提交构建 macOS 版并完成签名、公证和票据装订。将最终 ZIP 放在 `dist/vX.Y.Z/IPv6Check-macOS.zip`。
+2. 确认该提交的 [Windows portable](https://github.com/mengxunlingxue/ipv6-check/actions/workflows/windows.yml) 测试通过。如果没有自动构建，在该提交所在分支运行 Run workflow。将其中 `IPv6Check-Windows` 的原始 ZIP 保存为 `dist/vX.Y.Z/IPv6Check-Windows.zip`，保留压缩包原始字节。
+3. 在构建用的 Mac 上运行下列命令。将 `TAG` 换为本次标签，将 `RUN_ID` 换为 Windows 构建页面地址中 `/runs/` 后的数字。
+
+```sh
+TAG=vX.Y.Z
+RUN_ID=123456789
+python3 script/release.py prepare "$TAG" --run "$RUN_ID"
+```
+
+脚本检查 macOS 包的版本、双架构、签名及公证，核对 Windows 构建提交、测试结论和 ZIP 摘要，并生成双平台校验清单。
+
+4. 如已登录 [GitHub CLI](https://cli.github.com/manual/gh_release_create)，用下列命令发布新标签。脚本先创建草稿，核对三个附件的名称、上传状态和摘要后才公开，并回下载核验。若中途失败，请先检查已有草稿。
+
+```sh
+python3 script/release.py publish "$TAG" --run "$RUN_ID" --notes /path/to/release-notes.md
+```
+
+使用 GitHub 网页时，将标签指向经过验证的提交，在同一份草稿中上传两个 ZIP 和校验清单。确认三个附件均上传完成后再发布。发布后执行 `python3 script/release.py verify "$TAG"`，核对公开下载与本地文件一致。
