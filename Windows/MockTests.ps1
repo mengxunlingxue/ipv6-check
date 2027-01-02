@@ -2,41 +2,54 @@
 $ErrorActionPreference='Stop'
 $source = Get-Content (Join-Path $PSScriptRoot 'Adapters.ps1') -Raw
 $fixture = @'
-$nicId='9b6212f7-d580-4d93-862d-65b9ac19112f'
+$wifi='9b6212f7-d580-4d93-862d-65b9ac19112f'
+$lan='3e4ea289-637e-41fa-942c-236a6845ba58'
+$old='14bfd23c-f734-4222-a1af-8174b113375d'
+$vpn='bc4e7178-36db-4d58-a450-3d83ea084ba0'
+$missing='838fedfe-88a4-4a52-b940-eb7adbc5122c'
 function MockPhysical {
-    [pscustomobject]@{Name='Wi-Fi';InterfaceDescription='test';InterfaceGuid=$nicId}
+    [pscustomobject]@{Name='Wi-Fi';InterfaceDescription='wifi';InterfaceGuid=$wifi}
+    [pscustomobject]@{Name='LAN';InterfaceDescription='lan';InterfaceGuid=$lan;Status='Disconnected'}
+    [pscustomobject]@{Name='Old';InterfaceDescription='old';InterfaceGuid=$old}
+    [pscustomobject]@{Name='VPN';InterfaceDescription='vpn';InterfaceGuid=$vpn;Virtual=$true}
 }
 function MockBindings {
-    [pscustomobject]@{Name='Wi-Fi';InterfaceDescription='test';Enabled=($mode -in 'Disable','DisableOne')}
+    [pscustomobject]@{Name='Wi-Fi';InterfaceDescription='wifi';Enabled=($mode -in 'Disable','DisableOne')}
+    [pscustomobject]@{Name='LAN';InterfaceDescription='lan';Enabled=($mode -in 'Disable','DisableOne')}
+    [pscustomobject]@{Name='Old';InterfaceDescription='old';Enabled=$false}
+    [pscustomobject]@{Name='VPN';InterfaceDescription='vpn';Enabled=$true}
 }
-function MockInterfaces {
-    $item=[pscustomobject]@{Id=$nicId;OperationalStatus='Up'}
-    $item | Add-Member ScriptMethod GetIPProperties {
-        [pscustomobject]@{UnicastAddresses=@([pscustomobject]@{Address=[ipaddress]'2001:db8::1'})}
-    }
-    $item
-}
-function MockDisable { param($InputObject) if ($InputObject.Name -ne 'Wi-Fi'){throw 'wrong NIC'}; 'disabled' }
-function MockRestore { param($InputObject) if ($InputObject.Name -ne 'Wi-Fi'){throw 'wrong NIC'}; 'restored' }
+function MockDisable { param($InputObject) 'off:' + $InputObject.Name }
+function MockRestore { param($InputObject) 'on:' + $InputObject.Name }
 '@
 $source=$source -replace '(?m)^\s*Import-Module[^\r\n]*',''
 $source=$source.Replace('Get-NetAdapterBinding','MockBindings').Replace('Get-NetAdapter','MockPhysical')
 $source=$source.Replace('Disable-NetAdapterBinding','MockDisable').Replace('Enable-NetAdapterBinding','MockRestore')
-$source=$source.Replace('[System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()', 'MockInterfaces')
 if ($source -match 'NetAdapter|Import-Module|GetAllNetworkInterfaces') { throw 'Unmocked network operation' }
-foreach ($mode in 'Disable','DisableOne','Restore','Enable','Missing') {
-    $id="'9b6212f7-d580-4d93-862d-65b9ac19112f'"
-    $verb=$mode
-    if ($mode -eq 'Missing') { $id="'3e4ea289-637e-41fa-942c-236a6845ba58'"; $verb='Restore' }
-    $file=Join-Path $PSScriptRoot "../dist/windows/fixture-$mode.ps1"
-    $body=$source.Replace('__MODE__',$verb).Replace('__IDS__',$id)
+$launcher=(Get-Process -Id $PID).Path
+function Test-Mode($verb,$ids,$expectedCode,$expectedWrites) {
+    $file=Join-Path $PSScriptRoot "../dist/windows/fixture-$verb.ps1"
+    $body=$source.Replace('__MODE__',$verb).Replace('__IDS__',$ids)
     Set-Content -Path $file -Value ($fixture + [Environment]::NewLine + $body) -Encoding UTF8
-    $result=& "$PSHOME\powershell.exe" -NoProfile -NonInteractive -File $file
+    $result=& $launcher -NoProfile -NonInteractive -File $file
     $code=$LASTEXITCODE
-    if ($verb -eq 'DisableOne') { $verb='Disable' }
-    if ($verb -eq 'Enable') { $verb='Restore' }
-    if ($mode -eq 'Missing') {
-        if ($code -ne 5 -or $result) { throw 'Missing adapter changed' }
-    } elseif ($code -ne 0 -or $result -ne ($verb+'d')) { throw "Mock $mode failed ($code) $result" }
+    $writes=($result | Sort-Object) -join ','
+    if ($code -ne $expectedCode -or $writes -ne $expectedWrites) {
+        throw "Mock $verb for $ids failed ($code) $writes"
+    }
 }
-Write-Output 'Mock disable, enable, restore and missing adapter checks passed.'
+Test-Mode Disable '$wifi,$lan' 0 'off:LAN,off:Wi-Fi'
+Test-Mode DisableOne '$lan' 0 'off:LAN'
+Test-Mode DisableOne '$wifi,$lan' 3 ''
+Test-Mode Disable '$wifi' 3 ''
+Test-Mode Disable '$wifi,$lan,$old' 3 ''
+Test-Mode Disable '$wifi,$lan,$vpn' 3 ''
+Test-Mode Disable '$wifi,$lan,$missing' 3 ''
+Test-Mode Enable '$wifi,$lan,$old' 0 'on:LAN,on:Old,on:Wi-Fi'
+Test-Mode Enable '$wifi,$lan' 3 ''
+Test-Mode EnableOne '$old' 0 'on:Old'
+Test-Mode EnableOne '$vpn' 3 ''
+Test-Mode Restore '$wifi,$lan' 0 'on:LAN,on:Wi-Fi'
+Test-Mode Restore '$wifi,$missing' 5 'on:Wi-Fi'
+Test-Mode Restore '$missing' 5 ''
+Write-Output 'Mock bulk, individual, stale selection and partial recovery checks passed.'

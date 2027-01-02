@@ -19,7 +19,7 @@ internal static class Checks
     {
         Application.EnableVisualStyles();
         Check(Updates.NewVersion(@"{""tag_name"":""v0.10.0""}")=="0.10.0");
-        foreach(var json in new [] { @"{""tag_name"":""v0.2.0""}", @"{""tag_name"":""1.0.0-beta""}",
+        foreach(var json in new [] { @"{""tag_name"":""v0.2.1""}", @"{""tag_name"":""v0.2.0""}", @"{""tag_name"":""1.0.0-beta""}",
             @"{""tag_name"":""1.1.1"",""prerelease"":true}", @"{""tag_name"":""2.0.0"",""draft"":true}" })
             Check(Updates.NewVersion(json)==null);
         var wifi=Row("Wi-Fi","2001:db8::1",true);
@@ -27,24 +27,45 @@ internal static class Checks
         var lan=Row("Ethernet","fe80::2",true);
         var vpn=Row("VPN","2001:db8::3",null);
         var rows=new List<Adapter>{wifi,lan,vpn};
-        Check(Network.Targets(rows).SetEquals(new [] {wifi.Id}));
+        Check(Network.Enabled(rows).SetEquals(new [] {wifi.Id,lan.Id}));
         foreach(var s in new [] {"::1","fd00::2","fe80::9","::ffff:192.0.2.2","192.0.2.2"})
             Check(!Adapter.IsGlobal(IPAddress.Parse(s)));
         var one=new HashSet<Guid>{lan.Id};
         var previous=new HashSet<Guid>{wifi.Id};
-        Check(Network.Valid("DisableOne",one,previous,rows,true));
-        Check(!Network.Valid("DisableOne",new HashSet<Guid>{vpn.Id},previous,rows,true));
-        Check(!Network.Valid("DisableOne",new HashSet<Guid>{lan.Id,wifi.Id},previous,rows,true));
+        Check(Network.Valid("DisableOne",one,previous,rows));
+        Check(!Network.Valid("DisableOne",new HashSet<Guid>{vpn.Id},previous,rows));
+        Check(!Network.Valid("DisableOne",new HashSet<Guid>{lan.Id,wifi.Id},previous,rows));
+        Check(!Network.Valid("Disable",one,previous,rows));
+        Check(!Network.Valid("Enable",new HashSet<Guid>(),previous,rows));
         lan.Enabled=false;
         Check(Network.Journal(previous,one,true,rows).SetEquals(new []{wifi.Id,lan.Id}));
-        Check(Network.Valid("Enable",one,previous,rows,true));
+        Check(Network.Valid("EnableOne",one,previous,rows));
         lan.Enabled=true;
         Check(Network.Journal(previous,one,false,rows).SetEquals(previous));
         var old=Row("Already off","2001:db8::9",false);
-        Check(!old.Eligible);
-        wifi.Up=false;
-        Check(!wifi.Eligible);
-        wifi.Up=true;
+        var offline=Row("Unplugged","fe80::1",true);
+        offline.Up=false;
+        offline.Addresses=new IPAddress[0];
+        var localOnly=new List<Adapter>{lan,offline,old,vpn};
+        var targets=new HashSet<Guid>{lan.Id,offline.Id};
+        Check(Network.Enabled(localOnly).SetEquals(targets));
+        Check(Network.Valid("Disable",targets,previous,localOnly));
+        Check(!Network.Valid("Disable",new HashSet<Guid>{lan.Id,offline.Id,old.Id},previous,localOnly));
+        Check(!Network.Valid("Disable",new HashSet<Guid>{lan.Id,offline.Id,vpn.Id},previous,localOnly));
+        offline.Enabled=false;
+        Check(!Network.Valid("Disable",targets,previous,localOnly));
+        Check(Network.Valid("Disable",one,previous,localOnly));
+        lan.Enabled=false;
+        var recorded=Network.Journal(previous,targets,true,localOnly);
+        Check(recorded.SetEquals(new [] {wifi.Id,lan.Id,offline.Id}));
+        Check(Network.Valid("Restore",recorded,recorded,localOnly));
+        Check(!Network.Valid("Enable",targets,recorded,localOnly));
+        Check(Network.Valid("Enable",new HashSet<Guid>{lan.Id,offline.Id,old.Id},recorded,localOnly));
+        Check(Network.Valid("EnableOne",one,recorded,localOnly));
+        Check(!Network.Valid("EnableOne",targets,recorded,localOnly));
+        lan.Enabled=offline.Enabled=true;
+        Check(Network.Journal(recorded,recorded,false,localOnly).SetEquals(previous));
+        Check(old.Enabled==false);
         var missing=Guid.NewGuid();
         Check(Network.Remaining(new [] {wifi.Id,missing,old.Id},rows).SetEquals(new [] {missing,old.Id}));
         Check(Network.Remaining(new [] {wifi.Id,old.Id},new [] {wifi,old}).SetEquals(new [] {old.Id}));
@@ -65,6 +86,9 @@ internal static class Checks
         ethernet.Addresses=new IPAddress[0];
         using(var form=new PanelForm(true)) form.Preview(new List<Adapter>{ethernet},"preview-single.png");
         using(var form=new PanelForm(true)) form.Preview(new List<Adapter>(),"preview-empty.png");
+        using(var form=new PanelForm(true)) form.Preview(new List<Adapter>{offline,lan},"preview-no-global.png");
+        using(var form=new PanelForm(true)) form.Preview(new List<Adapter>{vpn},"preview-readonly.png");
+        using(var form=new PanelForm(true)) form.Preview(localOnly,"preview-readonly-global.png");
         ethernet.Up=false;
         var mixed=new List<Adapter>{wifi,ethernet,vpn};
         Check(Network.Disabled(mixed).SetEquals(new [] {ethernet.Id}));
@@ -90,7 +114,7 @@ internal static class Checks
         Check(Network.AfterEnable(new []{wifi.Id},toEnable,disabled).Count==0);
         Check(Network.AfterEnable(new []{wifi.Id},new HashSet<Guid>{ethernet.Id},disabled).Contains(wifi.Id));
         Console.WriteLine("Selection, enable, recovery and bilingual UI checks passed.");
-        Check(!Network.QuickScan().Any(a=>a.Eligible));
+        Check(!Network.QuickScan().Any(a=>a.Enabled.HasValue));
         Network.Scan();
         Console.WriteLine("Read-only Windows network scan passed.");
     }

@@ -1,12 +1,14 @@
 # IPv6 Check · IPv6 检测
 
-A small bilingual utility for Windows and macOS 13+ that watches interface addresses and lets you disable and restore IPv6 on eligible network services.
+A small bilingual utility for Windows and macOS 13+ that watches interface addresses and lets you turn IPv6 on or off for all manageable physical adapters, or for one at a time.
 
 面向 Windows 和 macOS 的中英文 IPv6 检测工具。应用运行时监听网络变化，退出后没有常驻服务。界面跟随系统首选语言。
 
-## 0.2.0 使用说明
+## 0.2.1 使用说明
 
-- 展开物理网卡即可单独开启或关闭 IPv6，即使网卡尚未取得公网地址也能单独控制。批量关闭仍只针对有公网候选地址的物理网卡。虚拟网卡、无法确认身份的接口只读。
+- 主界面固定显示 **一键开启 IPv6** 和 **一键关闭 IPv6**。两个按钮都作用于所有可管理的物理网卡，包括未连接、没有地址或只有本地地址的网卡。VPN、虚拟网卡和无法确认身份的接口只读。
+- 一键开启会启用所有已关闭 IPv6 的物理网卡，包括此前手动关闭的网卡。一键关闭只修改当前已开启 IPv6 的物理网卡。没有网卡需要切换时，对应按钮置灰。启动应用不会自动更改网络设置。
+- 有恢复记录时，点击 **仅恢复本工具关闭的网卡** 可保留原本手动关闭的网卡状态。展开网卡仍可单独操作。
 - 连续关闭多张网卡会合并恢复记录。单独开启只清除该网卡已验证成功的记录。退出时的恢复仅处理本工具记录的网卡。
 - 操作期间显示进度并暂时禁用开关。成功提示表示协议绑定或协议开关已经核实，不保证此时已经获得地址。
 - 两端跟随系统应用主题。Windows 会根据显示器 DPI 调整字体、控件、可见列表行数，小屏可滚动。
@@ -30,7 +32,7 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 - 启动、地址或网络可用状态变化、休眠唤醒时自动扫描。点击网卡查看本机地址。2000::/3 是提示依据，不验证实际 VPN 出口。
 - 点击关闭后重新检测，并请求 UAC 授权。仅目标物理网卡的 ms_tcpip6 绑定会被调整，其他网卡仅显示。绑定变更可能短暂断网，影响依赖 IPv6 的服务，请先在测试环境验证。[Microsoft 说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)
 - **一键开启 IPv6** 会启用所有检测到已关闭 IPv6 绑定的物理网卡，包括手动或由其他软件关闭的网卡。无公网地址、仅有本地地址或网线未连接，并不代表绑定已关闭。虚拟网卡不参与操作。
-- **一键恢复 IPv6** 仅恢复本工具记录的网卡。两个操作范围相同时只显示恢复按钮，范围不同时可分别选择。成功开启的网卡会从待恢复记录中移除，暂时缺失或未成功开启的记录会保留。
+- 恢复操作独立于两个批量开关。成功开启的网卡会从待恢复记录中移除，暂时缺失或未成功开启的记录会保留。
 - 应用在当前用户 HKCU\Software\IPv6Check 保存待恢复的网卡 GUID，退出可选择恢复。请使用同一 Windows 用户操作。若网卡暂不可用，请接回后再恢复。删除程序前先恢复，删除 EXE 不会撤销系统更改。
 - 不安装服务，不改全局 IPv6 注册表策略。公司策略限制 PowerShell 或管理员授权时，请联系 IT。
 
@@ -38,19 +40,19 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 ## macOS 下载与安装
 
-[下载 IPv6 Check v0.2.0](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.0/IPv6Check-macOS.zip) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.0) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.0/SHA256SUMS.txt)
+[下载 IPv6 Check v0.2.1](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/IPv6Check-macOS.zip) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.1) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/SHA256SUMS.txt)
 
-适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。解压后将 `IPv6 Check.app` 拖入「应用程序」。v0.2.0 已使用 Developer ID Application 签名并通过 Apple 公证，应用内已附加公证票据。
+适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。解压后将 `IPv6 Check.app` 拖入「应用程序」。v0.2.1 已使用 Developer ID Application 签名并通过 Apple 公证，应用内已附加公证票据。
 
 如需校验下载文件，请将 ZIP 和校验文件放在同一目录，在该目录执行 `shasum -a 256 -c SHA256SUMS.txt`。
 
-本版已通过 8 项逻辑与本机只读测试、Apple Silicon 窗口启动测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
+本版已通过 11 项逻辑与本机只读测试、Apple Silicon 窗口启动测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
 
 - 使用 Network、SystemConfiguration 和 getifaddrs 在本地检测，不上传地址。
 - 将 2000::/3 地址作为公网候选提示。地址存在并不能证明 VPN 绕行或实际出口 IP。
 - 仅操作当前网络位置中已启用、系统识别为 Wi-Fi 或以太网且设备名为 en 加数字的网络服务。VPN、网桥和其他接口只展示。操作可能暂时影响连接并要求管理员授权。
-- **一键关闭 IPv6** 只针对有公网候选地址的物理网卡。**一键开启 IPv6** 启用当前检测到 IPv6 协议已禁用的所有物理网卡，无论最初由谁关闭。仅本地链路、暂未获得地址和未连接都不等于协议已禁用。
-- **一键恢复 IPv6** 只处理本工具记录的服务。开启和恢复范围相同时仅显示恢复，范围不同则同时提供两个操作。已确认开启的目标会从恢复记录移除，缺失或未能确认的服务保留记录。
+- 批量开关根据网络服务的 IPv6 协议启用状态选择目标。修改前会重新检查网卡范围，网卡发生变化时请检查后重试。
+- 已确认开启的目标会从恢复记录移除，缺失或未能确认的服务保留记录。
 - 通过切换网络服务的 IPv6 协议启用状态保留配置。当前用户的偏好设置记录服务 ID。恢复仅处理已记录服务。如更换网络位置，请切回原位置后恢复。
 - 退出时可选择恢复。若保留更改，删除应用前请重新打开并恢复。
 

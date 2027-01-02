@@ -115,7 +115,7 @@ final class Monitor: ObservableObject {
     func perform(_ action: IPv6Action, adapter: Adapter? = nil) {
         let ids = adapter.map { Set([$0.id]) } ?? plan.targets(action)
         let single = adapter != nil
-        guard !Self.applying, !failed, plan.permits(action,ids:ids,single:single) else { return }
+        guard !Self.applying, !loading, !failed, plan.permits(action,ids:ids,single:single) else { return }
         clearSuccess?.cancel()
         success = nil
         Self.applying = true
@@ -131,7 +131,8 @@ final class Monitor: ObservableObject {
             progress = tr("正在恢复并验证…","Restoring and verifying…")
             done = tr("已恢复 IPv6","IPv6 restored")
         }
-        let confirmation = (adapter.map { $0.name+" · " } ?? "")+done
+        let scope = adapter?.name ?? tr("\(ids.count) 张网卡","Adapters: \(ids.count)")
+        let confirmation = scope + " · " + done
         worker.async { [weak self] in
             let change = Result { try Settings.change(action,ids:ids,single:single) }
             let current = change.flatMapError { _ in Result { try Settings.scan() } }
@@ -161,50 +162,46 @@ struct Panel: View {
     @StateObject private var model = Monitor()
     var warning: Bool { model.failed || model.rows.contains(where: \.hasGlobal) }
     var restore: Bool { !model.saved.isEmpty }
-    var actions: [IPv6Action] { model.failed ? [] : model.plan.actions }
-    var hint: String {
-        switch actions {
-        case [.restore,.enable]:
-            return tr("恢复仅限本工具记录的网卡。开启会启用所有已关闭 IPv6 的物理网卡。","Restore affects recorded adapters only. Enable turns IPv6 on for all disabled physical adapters.")
-        case [.disable,.enable]:
-            return tr("关闭仅针对有公网 IPv6 的物理网卡。开启针对所有已关闭 IPv6 的物理网卡。","Disable targets physical adapters with public IPv6. Enable targets all disabled physical adapters.")
-        case [.enable]:
-            return tr("将开启所有已关闭 IPv6 的物理网卡，网络可能短暂中断。","Enable IPv6 on all disabled physical adapters. Connectivity may briefly drop.")
-        case [.restore]:
-            return tr("仅重新开启本工具关闭的网卡。请先接回已拔出的网卡。","Restore affects recorded adapters only. Reconnect missing adapters first.")
-        case [.disable]:
-            return tr("仅关闭有公网 IPv6 的物理网卡，网络可能短暂中断。","Only physical adapters with public IPv6 are changed. Connectivity may briefly drop.")
-        default:
-            return tr("网络变化时会自动检测。虚拟网卡仅显示。","Network changes trigger a check. Virtual adapters are read-only.")
+    var controlsDisabled: Bool { model.loading || model.failed || model.progress != nil }
+    var scope: String {
+        if model.loading || model.failed { return tr("所有可管理的物理网卡","All manageable physical adapters") }
+        let plan = model.plan
+        if plan.enabled.isEmpty && plan.disabled.isEmpty {
+            return tr("未找到可管理的物理网卡","No manageable physical adapters found")
         }
+        return tr("全部物理网卡 · 已开启 \(plan.enabled.count) · 已关闭 \(plan.disabled.count)",
+                  "All physical adapters · \(plan.enabled.count) enabled · \(plan.disabled.count) disabled")
     }
     var tint: Color { model.loading ? .blue : warning ? .orange : .green }
     var title: String {
         if model.loading { return tr("正在检测 IPv6","Checking IPv6") }
         if model.failed { return tr("检测失败","Check failed") }
         if warning { return tr("检测到公网 IPv6","Public IPv6 detected") }
-        if restore && model.saved.isSubset(of:model.plan.disabled) {
-            return tr("所选网卡 IPv6 已关闭","IPv6 disabled on selected adapters")
+        if !model.plan.disabled.isEmpty && model.plan.enabled.isEmpty {
+            return tr("物理网卡 IPv6 已全部关闭","IPv6 off on all physical adapters")
         }
         return tr("未检测到公网 IPv6","No public IPv6 detected")
     }
     var note: String {
         if model.loading { return tr("正在读取网卡设置…","Reading adapter settings…") }
         if model.failed { return Settings.failure.localizedDescription }
+        if warning && !model.rows.contains(where: { $0.manageable && $0.hasGlobal }) {
+            return tr("仅在只读网卡上检测到公网 IPv6。下方开关不会修改这些网卡。",
+                      "Public IPv6 detected only on read-only adapters. The controls below leave them unchanged.")
+        }
         if warning { return tr("使用飞连VPN时，IPv6地址不在公司IP白名单内。\n请关闭IPv6使用。","IPv6 addresses are not on the company’s IP allowlist.\nPlease disable IPv6 when using Feilian VPN.") }
         if restore && !model.saved.isSubset(of:model.plan.disabled.union(model.plan.enabled)) {
             return tr("部分网卡暂不可用，已保留恢复记录。","Some adapters are unavailable. Their recovery records are retained.")
         }
         if restore { return tr("已保留原有网络配置，可随时恢复。","Your previous settings are available to restore.") }
-        let count = model.plan.disabled.count
-        if count > 0 { return tr("检测到 \(count) 张物理网卡已关闭 IPv6。","Physical adapters with IPv6 disabled: \(count)") }
-        return tr("当前无需操作。","No action needed.")
+        return tr("网络变化时会自动检测。","Network changes trigger a new check.")
     }
     private func actionButton(_ action: IPv6Action) -> some View {
         Button { model.perform(action) } label: {
             Text(action.label).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth:.infinity,minHeight:28)
         }
+        .disabled(model.plan.targets(action).isEmpty)
     }
     var body: some View {
         VStack(spacing:14) {
@@ -225,14 +222,18 @@ struct Panel: View {
             } else if let success = model.success {
                 Label(success,systemImage:"checkmark.circle.fill").foregroundStyle(.green).lineLimit(2)
             }
-            if let first = actions.first {
+            VStack(spacing:9) {
+                Text(scope).font(.subheadline).foregroundStyle(.secondary)
                 HStack(spacing:10) {
-                    actionButton(first).buttonStyle(.borderedProminent)
-                    if actions.count == 2 {
-                        actionButton(.enable).buttonStyle(.bordered)
-                    }
-                }.controlSize(.large).padding(.horizontal,14).disabled(model.progress != nil)
-            }
+                    actionButton(.enable)
+                    actionButton(.disable)
+                }.buttonStyle(.borderedProminent).controlSize(.large)
+                if restore {
+                    Button { model.perform(.restore) } label: {
+                        Label(IPv6Action.restore.label,systemImage:"arrow.uturn.backward")
+                    }.buttonStyle(.link)
+                }
+            }.disabled(controlsDisabled)
             HStack {
                 Text(tr("网卡详情","Network adapters")).font(.headline)
                 Spacer()
@@ -247,7 +248,7 @@ struct Panel: View {
                                 Button(row.enabled ? tr("关闭此网卡的 IPv6","Disable IPv6 for this adapter") :
                                     tr("开启此网卡的 IPv6","Enable IPv6 for this adapter")) {
                                     model.perform(row.enabled ? .disable : .enable,adapter:row)
-                                }.buttonStyle(.bordered).disabled(model.progress != nil || model.failed)
+                                }.buttonStyle(.bordered).disabled(controlsDisabled)
                             } else {
                                 Text(tr("只读网卡","Read-only adapter")).foregroundStyle(.secondary)
                             }
@@ -269,7 +270,8 @@ struct Panel: View {
             if let release = model.release {
                 Link(tr("有新版本 v","Update available · v")+release+tr("，查看发布页"," · View release"),destination:Updates.page)
             }
-            Text(hint)
+            Text(tr("包括未连接和无公网地址的物理网卡。VPN 和虚拟网卡只读。\n切换 IPv6 可能短暂断网。",
+                    "Includes disconnected physical adapters and those without a public address. VPNs and virtual adapters are read-only. Connectivity may briefly drop."))
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(22).frame(width:440)
         .background(Color(nsColor:.windowBackgroundColor))
@@ -282,7 +284,7 @@ struct Panel: View {
         .toolbar { Button { model.help=true } label:{ Image(systemName:"questionmark.circle") } }
         .alert(tr("关于 IPv6 检测","About IPv6 Check"),isPresented:$model.help) {
             Button(tr("知道了","OK")) {}
-        } message: { Text(tr("检测地址不能确认流量是否泄露。开关 IPv6 可能影响网络连接。开启包括手动关闭的物理网卡，恢复仅针对本工具关闭的服务。","An address alone does not prove a leak. Changing IPv6 may affect connectivity. Enable includes manually disabled physical adapters. Restore only affects services changed by this app.")) }
+        } message: { Text(tr("检测地址不能确认流量是否泄露。一键开关作用于所有可管理的物理网卡。开启会包括手动关闭的网卡，恢复只处理本工具关闭的服务。","An address alone does not prove a leak. Both controls apply to all manageable physical adapters. Enable includes manually disabled adapters. Restore only affects services changed by this app.")) }
         .alert(tr("操作失败","Operation failed"),isPresented:Binding(get:{ model.message != nil },set:{ if !$0 { model.message=nil } })) {
             Button(tr("知道了","OK")) {}
         } message: { Text(model.message ?? "") }

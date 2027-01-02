@@ -43,18 +43,17 @@ enum IPv6Action: Equatable {
 
     var label: String {
         switch self {
-        case .disable: return tr("一键关闭 IPv6","Disable IPv6")
-        case .restore: return tr("一键恢复 IPv6","Restore IPv6")
-        case .enable: return tr("一键开启 IPv6","Enable IPv6")
+        case .disable: return tr("一键关闭 IPv6","Disable IPv6 on all")
+        case .restore: return tr("仅恢复本工具关闭的网卡","Restore only adapters disabled by this app")
+        case .enable: return tr("一键开启 IPv6","Enable IPv6 on all")
         }
     }
 }
 
-// Use the same selection for button visibility, preflight and the locked write.
+// Addresses and connection state affect diagnostics, never the scope of a switch.
 struct ActionPlan {
     let recorded: Set<String>
     let disabled: Set<String>
-    let eligible: Set<String>
     let enabled: Set<String>
 
     init(_ rows: [Adapter], recorded: Set<String>) {
@@ -62,20 +61,11 @@ struct ActionPlan {
         self.recorded = recorded
         disabled = Set(physical.filter { !$0.enabled }.map(\.id))
         enabled = Set(physical.filter(\.enabled).map(\.id))
-        eligible = Set(physical.filter { $0.enabled && $0.hasGlobal }.map(\.id))
-    }
-
-    var actions: [IPv6Action] {
-        var choices: [IPv6Action] = []
-        if !recorded.isEmpty { choices.append(.restore) }
-        else if !eligible.isEmpty { choices.append(.disable) }
-        if !disabled.isEmpty && disabled != recorded { choices.append(.enable) }
-        return choices
     }
 
     func targets(_ action: IPv6Action) -> Set<String> {
         switch action {
-        case .disable: return eligible
+        case .disable: return enabled
         case .enable: return disabled
         case .restore: return recorded
         }
@@ -83,7 +73,7 @@ struct ActionPlan {
 
     func permits(_ action: IPv6Action, ids:Set<String>, single:Bool) -> Bool {
         guard !ids.isEmpty else { return false }
-        if !single { return actions.contains(action) && targets(action) == ids }
+        if !single { return targets(action) == ids }
         guard ids.count == 1 else { return false }
         switch action {
         case .disable: return ids.isSubset(of:enabled)

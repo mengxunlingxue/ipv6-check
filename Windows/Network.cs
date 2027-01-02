@@ -19,7 +19,6 @@ internal sealed class Adapter
     public bool? Enabled;
     public IPAddress[] Addresses;
     public bool Global { get { return Up && Addresses.Any(IsGlobal); } }
-    public bool Eligible { get { return Global && Enabled == true; } }
     public static bool IsGlobal(IPAddress address)
     {
         return address.AddressFamily == AddressFamily.InterNetworkV6 &&
@@ -52,7 +51,7 @@ internal static class Network
 
     public static string Script(string mode, IEnumerable<Guid> ids)
     {
-        if (mode != "DisableOne" && mode != "Read" && mode != "Restore" && mode != "Enable" && mode != "Disable") throw new ArgumentException();
+        if (mode != "DisableOne" && mode != "EnableOne" && mode != "Read" && mode != "Restore" && mode != "Enable" && mode != "Disable") throw new ArgumentException();
         using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Adapters.ps1")))
             return reader.ReadToEnd().Replace("__MODE__", mode)
                 .Replace("__IDS__", String.Join(",", ids.Select(id => "'" + id.ToString("D") + "'")));
@@ -163,12 +162,13 @@ internal static class Network
         return rows.OrderByDescending(r => r.Global).ThenByDescending(r => r.Up).ThenBy(r => r.Name).ToList();
     }
 
-    public static HashSet<Guid> Targets(IEnumerable<Adapter> rows)
+    // A confirmed binding is sufficient, regardless of link state or assigned addresses.
+    // Unknown and virtual bindings are null and never matched by either operation.
+    public static HashSet<Guid> Enabled(IEnumerable<Adapter> rows)
     {
-        return new HashSet<Guid>(rows.Where(r => r.Eligible).Select(r => r.Id));
+        return new HashSet<Guid>(rows.Where(r => r.Enabled == true).Select(r => r.Id));
     }
 
-    // Only a confirmed physical binding can be false. Unknown/virtual rows are null.
     public static HashSet<Guid> Disabled(IEnumerable<Adapter> rows)
     {
         return new HashSet<Guid>(rows.Where(r => r.Enabled == false).Select(r => r.Id));
@@ -188,18 +188,13 @@ internal static class Network
         return Remaining(saved, rows.Where(r => requested.Contains(r.Id)));
     }
 
-    public static bool Valid(string mode, HashSet<Guid> ids, HashSet<Guid> saved,
-        List<Adapter> rows, bool single)
+    public static bool Valid(string mode, HashSet<Guid> ids, HashSet<Guid> saved, List<Adapter> rows)
     {
         if(ids.Count==0) return false;
-        if(single) {
-            if(ids.Count!=1) return false;
-            var row=rows.FirstOrDefault(r=>ids.Contains(r.Id));
-            return row!=null && ((mode=="DisableOne" && row.Enabled==true) ||
-                (mode=="Enable" && row.Enabled==false));
-        }
         if(mode=="Restore") return saved.SetEquals(ids);
-        if(mode=="Disable") return saved.Count==0 && Targets(rows).SetEquals(ids);
+        if(mode=="DisableOne") return ids.Count==1 && ids.IsSubsetOf(Enabled(rows));
+        if(mode=="EnableOne") return ids.Count==1 && ids.IsSubsetOf(Disabled(rows));
+        if(mode=="Disable") return Enabled(rows).SetEquals(ids);
         return mode=="Enable" && Disabled(rows).SetEquals(ids);
     }
 
@@ -210,10 +205,10 @@ internal static class Network
         return AfterEnable(next,ids,rows);
     }
 
-    public static List<Adapter> Apply(string mode, HashSet<Guid> ids, bool single)
+    public static List<Adapter> Apply(string mode, HashSet<Guid> ids)
     {
         var saved=Saved();
-        if(!Valid(mode,ids,saved,Scan(),single)) throw new OperationFailure(3);
+        if(!Valid(mode,ids,saved,Scan())) throw new OperationFailure(3);
         bool disable=mode=="Disable" || mode=="DisableOne";
         // Flush the union before elevation. A cancellation must preserve earlier changes.
         if(disable) Save(saved.Union(ids));
@@ -227,6 +222,11 @@ internal static class Network
         using(child) {
             if (!child.WaitForExit(90000)) throw new TimeoutException();
             result=child.ExitCode;
+        }
+        // The elevated script returns 3 only before the first binding write.
+        if(result==3) {
+            if(disable) Save(saved);
+            throw new OperationFailure(3);
         }
         List<Adapter> rows=null;
         bool confirmed=false;
