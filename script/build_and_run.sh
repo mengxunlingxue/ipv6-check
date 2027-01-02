@@ -45,7 +45,9 @@ else
   codesign --force --sign - "$app"
 fi
 codesign --verify --strict --all-architectures "$app"
-ditto -c -k --keepParent "$app" dist/IPv6Check-macOS.zip
-if [[ "${1:-}" != --package ]]; then
+if [[ "${1:-}" == --package ]]; then
+  # The ZIP is only a transport for the app's notarization, never a release asset.
+  ditto -c -k --keepParent "$app" .build/IPv6Check-notary.zip
+else
   /usr/bin/open -n "$app"
 fi

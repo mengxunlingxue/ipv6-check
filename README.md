@@ -4,7 +4,7 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 面向 Windows 和 macOS 的中英文 IPv6 检测工具。应用运行时监听网络变化，退出后没有常驻服务。界面跟随系统首选语言。
 
-[下载 macOS 版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-macOS.zip) · [下载 Windows 版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-Windows.zip) · [最新发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/latest) · [SHA-256 校验清单](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/SHA256SUMS.txt)
+[下载 macOS 版（DMG）](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-macOS.dmg) · [下载 Windows 版（EXE）](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check.exe) · [最新发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/latest) · [SHA-256 校验清单](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/SHA256SUMS.txt) · [MD5 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/MD5SUMS.txt)
 
 ## 0.2.1 使用说明
 
@@ -29,9 +29,9 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 ## Windows 免安装版
 
-适用于 Windows 10 / 11，依赖 .NET Framework 4.8、Windows PowerShell 5.1 和 NetAdapter 模块。[下载 Windows 免安装版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-Windows.zip)，解压后运行 `IPv6Check.exe`。程序未签名，企业策略可能阻止运行。
+适用于 Windows 10 / 11，依赖 .NET Framework 4.8、Windows PowerShell 5.1 和 NetAdapter 模块。[下载 Windows 免安装版](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check.exe)后直接运行 `IPv6Check.exe`。程序未签名，企业策略可能阻止运行。
 
-如需校验下载文件，请在 PowerShell 执行 `Get-FileHash .\IPv6Check-Windows.zip -Algorithm SHA256`，将结果与同版本 `SHA256SUMS.txt` 中的 Windows 条目对照。
+如需校验下载文件，请在 PowerShell 执行 `Get-FileHash .\IPv6Check.exe -Algorithm SHA256`，将结果与同版本 `SHA256SUMS.txt` 中的 `IPv6Check.exe` 条目对照。如需 MD5，执行 `Get-FileHash .\IPv6Check.exe -Algorithm MD5`，与 `MD5SUMS.txt` 对照。
 
 - 启动、地址或网络可用状态变化、休眠唤醒时自动扫描。点击网卡查看本机地址。2000::/3 是提示依据，不验证实际 VPN 出口。
 - 点击关闭后重新检测，并请求 UAC 授权。仅目标物理网卡的 ms_tcpip6 绑定会被调整，其他网卡仅显示。绑定变更可能短暂断网，影响依赖 IPv6 的服务，请先在测试环境验证。[Microsoft 说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)
@@ -42,15 +42,15 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 在 Windows 上用 PowerShell 执行 `./Windows/build.ps1 -Test`，可生成 dist/windows/IPv6Check.exe。测试使用模拟网卡验证写入路径，真实网卡仅做读取。实机 UAC、断网重连和飞连兼容性仍需验证。
 
-## macOS 下载与安装
+## macOS 免安装版
 
-[下载 IPv6 Check v0.2.1](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/IPv6Check-macOS.zip) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.1) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/SHA256SUMS.txt)
+[下载 IPv6 Check v0.2.1](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/IPv6Check-macOS.dmg) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.1) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/SHA256SUMS.txt) · [MD5 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/MD5SUMS.txt)
 
-适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。解压后将 `IPv6 Check.app` 拖入「应用程序」。v0.2.1 已使用 Developer ID Application 签名并通过 Apple 公证，应用内已附加公证票据。
+适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。打开 `IPv6Check-macOS.dmg`，双击映像中的 `IPv6 Check.app` 即可运行，无需安装。用完退出应用，在访达中推出映像。应用和 DMG 均已使用 Developer ID Application 签名、通过 Apple 公证并附加票据。
 
-如需校验下载文件，请将 ZIP 和校验文件放在同一目录，在该目录执行 `grep '  IPv6Check-macOS\.zip$' SHA256SUMS.txt | shasum -a 256 -c -`。
+如需校验下载文件，请将 DMG 和校验文件放在同一目录，在该目录执行 `grep '  IPv6Check-macOS\.dmg$' SHA256SUMS.txt | shasum -a 256 -c -`。如需 MD5，执行 `md5 -q IPv6Check-macOS.dmg`，与 `MD5SUMS.txt` 中对应文件名的值对照。
 
-本版已通过 11 项逻辑与本机只读测试、Apple Silicon 窗口启动测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
+本版已通过 11 项逻辑与本机只读测试、Apple Silicon 只读映像启动与退出测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
 
 - 使用 Network、SystemConfiguration 和 getifaddrs 在本地检测，不上传地址。
 - 将 2000::/3 地址作为公网候选提示。地址存在并不能证明 VPN 绕行或实际出口 IP。
@@ -70,7 +70,7 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 ```
 
 测试脚本只读，不会更改系统设置。安装完整 Xcode 后也可以使用 swift test。
-构建输出为 dist/IPv6 Check.app 和 dist/IPv6Check-macOS.zip，包含 Apple Silicon 和 Intel 架构。不传 --package 时构建后尝试启动。
+构建输出为 `dist/IPv6 Check.app`，包含 Apple Silicon 和 Intel 架构。`--package` 还会在 `.build/` 生成仅供 Apple 公证使用的临时 ZIP。不传 `--package` 时构建后尝试启动。
 
 ## 界面预览
 
@@ -84,7 +84,8 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 2. 执行 `security find-identity -v -p codesigning`，确认有效身份中包含 Developer ID Application。将下方占位值换成该身份的完整名称或证书指纹。
 
 ```sh
-SIGN_IDENTITY='Developer ID Application: YOUR NAME (TEAMID)' ./script/build_and_run.sh --package
+export SIGN_IDENTITY='Developer ID Application: YOUR NAME (TEAMID)'
+./script/build_and_run.sh --package
 codesign -dv --verbose=4 "dist/IPv6 Check.app"
 ```
 
@@ -92,41 +93,53 @@ codesign -dv --verbose=4 "dist/IPv6 Check.app"
 
 ```sh
 xcrun notarytool store-credentials IPv6Check-notary
-xcrun notarytool submit dist/IPv6Check-macOS.zip --keychain-profile IPv6Check-notary --wait
+xcrun notarytool submit .build/IPv6Check-notary.zip --keychain-profile IPv6Check-notary --wait
 ```
 
-4. 只有结果为 Accepted 后，才给原应用附加票据、校验并重新压缩。保留最后生成的 ZIP，按下方双平台流程发布。
+4. 等待应用公证结果为 `Accepted` 后，装订应用票据并制作仅显示应用本身的免安装 DMG 并签名。将 DMG 再提交一次公证。
 
 ```sh
 app="dist/IPv6 Check.app"
 xcrun stapler staple "$app" &&
 xcrun stapler validate "$app" &&
 spctl --assess --type execute --verbose=4 "$app" &&
-ditto -c -k --keepParent "$app" dist/IPv6Check-macOS-notarized.zip
+./script/package_dmg.sh &&
+TAG="v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" &&
+DMG="dist/$TAG/IPv6Check-macOS.dmg" &&
+xcrun notarytool submit "$DMG" --keychain-profile IPv6Check-notary --wait
+```
+
+5. 等待 DMG 公证结果也为 `Accepted` 后，装订并验证最终映像。
+
+```sh
+xcrun stapler staple "$DMG" &&
+xcrun stapler validate "$DMG" &&
+spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 ```
 
 参见 [Apple 公证指南](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 
 ## 同时发布 macOS 和 Windows
 
-每个版本都在同一个 GitHub Release 中提供 `IPv6Check-macOS.zip`、`IPv6Check-Windows.zip` 和 `SHA256SUMS.txt`。两端客户端都查询最新正式版，因此必须在公开之前备齐三个附件。
+每个版本都在同一个 GitHub Release 中提供 `IPv6Check-macOS.dmg`、`IPv6Check.exe`、`SHA256SUMS.txt` 和 `MD5SUMS.txt`。两端客户端都查询最新正式版，因此必须在公开之前备齐四个附件。
 
-1. 同步两端版本号并推送源码。用同一提交构建 macOS 版并完成签名、公证和票据装订。将最终 ZIP 放在 `dist/vX.Y.Z/IPv6Check-macOS.zip`。
-2. 确认该提交的 [Windows portable](https://github.com/mengxunlingxue/ipv6-check/actions/workflows/windows.yml) 测试通过。如果没有自动构建，在该提交所在分支运行 Run workflow。将其中 `IPv6Check-Windows` 的原始 ZIP 保存为 `dist/vX.Y.Z/IPv6Check-Windows.zip`，保留压缩包原始字节。
+1. 同步两端版本号并推送源码。用同一提交构建 macOS 版并完成签名、公证和票据装订。将最终 DMG 放在 `dist/vX.Y.Z/IPv6Check-macOS.dmg`。
+2. 确认该提交的 [Windows portable](https://github.com/mengxunlingxue/ipv6-check/actions/workflows/windows.yml) 测试通过。如果没有自动构建，在该提交所在分支运行 Run workflow。下载该次运行的 `IPv6Check-Windows` 构建产物，将原始 ZIP 存为 `.build/IPv6Check-Windows.zip`。它只用于核验和提取 EXE，不上传到 Releases。
 3. 在构建用的 Mac 上运行下列命令。将 `TAG` 换为本次标签，将 `RUN_ID` 换为 Windows 构建页面地址中 `/runs/` 后的数字。
 
 ```sh
 TAG=vX.Y.Z
 RUN_ID=123456789
-python3 script/release.py prepare "$TAG" --run "$RUN_ID"
+WIN_ZIP=.build/IPv6Check-Windows.zip
+python3 script/release.py prepare "$TAG" --run "$RUN_ID" --windows-zip "$WIN_ZIP"
 ```
 
-脚本检查 macOS 包的版本、双架构、签名及公证，核对 Windows 构建提交、测试结论和 ZIP 摘要，并生成双平台校验清单。
+脚本只读挂载 DMG，检查映像与应用的签名、公证、版本和双架构。核对 Windows 构建提交、测试结果和原始 ZIP 摘要后，将 `IPv6Check.exe` 提取到 `dist/$TAG/`，再为最终 DMG 和 EXE 分别生成 SHA-256 和 MD5 清单。
 
-4. 如已登录 [GitHub CLI](https://cli.github.com/manual/gh_release_create)，用下列命令发布新标签。脚本先创建草稿，核对三个附件的名称、上传状态和摘要后才公开，并回下载核验。若中途失败，请先检查已有草稿。
+4. 如已登录 [GitHub CLI](https://cli.github.com/manual/gh_release_create)，用下列命令发布新标签。脚本先创建草稿，核对四个附件的名称、上传状态和摘要后才公开，并回下载核验。若中途失败，请先检查已有草稿。
 
 ```sh
-python3 script/release.py publish "$TAG" --run "$RUN_ID" --notes /path/to/release-notes.md
+python3 script/release.py publish "$TAG" --run "$RUN_ID" --windows-zip "$WIN_ZIP" --notes /path/to/release-notes.md
 ```
 
-使用 GitHub 网页时，将标签指向经过验证的提交，在同一份草稿中上传两个 ZIP 和校验清单。确认三个附件均上传完成后再发布。发布后执行 `python3 script/release.py verify "$TAG"`，核对公开下载与本地文件一致。
+使用 GitHub 网页时，将标签指向经过验证的提交，在同一份草稿中上传 DMG、EXE 和两份校验清单。确认四个附件均上传完成后再发布。发布后执行 `python3 script/release.py verify "$TAG"`，核对公开下载与本地文件一致。
