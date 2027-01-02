@@ -15,7 +15,7 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 应用启动后和持续运行期间每 24 小时，后台访问 [GitHub 最新正式版本](https://github.com/mengxunlingxue/ipv6-check/releases/latest)。使用三段数字标签，例如 v0.2.1。仅发现更高版本时显示发布页链接，点击在浏览器查看，不自动下载或安装。仅推送提交或生成 Actions 构建产物不会触发新版本提示。
 
-本仓库为私有。需要为应用进程单独提供环境变量 `IPV6CHECK_GITHUB_TOKEN`，使用仅限本仓库、Contents 只读的 GitHub 细粒度令牌。应用不读取浏览器登录状态。请通过受控启动环境注入，不把令牌提交到仓库或放进分发包。没有访问权限、没有已发布版本或离线时，更新检查静默失败，网络检测独立运行。参见 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
+本仓库已公开，正常检查更新无需配置 GitHub 令牌。离线、遇到 API 限流或没有已发布版本时，更新检查静默失败，网络检测独立运行。如需使用可选的 `IPV6CHECK_GITHUB_TOKEN`，请使用仅限本仓库、Contents 只读的令牌，不要将其提交到仓库或打入分发包。参见 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
 
 ### 本机诊断
 
@@ -36,9 +36,15 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 在 Windows 上用 PowerShell 执行 `./Windows/build.ps1 -Test`，可生成 dist/windows/IPv6Check.exe。测试使用模拟网卡验证写入路径，真实网卡仅做读取。实机 UAC、断网重连和飞连兼容性仍需验证。
 
-## macOS 当前状态
+## macOS 下载与安装
 
-开发预览版。已验证地址分类、网卡筛选、按钮组合、恢复记录和本机只读扫描。应用包采用本地临时签名，尚未完成 Developer ID 签名、公证、窗口运行和实际网络变更验证。请勿作为正式版本分发。
+[下载 IPv6 Check v0.2.0](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.0/IPv6Check-macOS.zip) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.0) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.0/SHA256SUMS.txt)
+
+适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。解压后将 `IPv6 Check.app` 拖入「应用程序」。v0.2.0 已使用 Developer ID Application 签名并通过 Apple 公证，应用内已附加公证票据。
+
+如需校验下载文件，请将 ZIP 和校验文件放在同一目录，在该目录执行 `shasum -a 256 -c SHA256SUMS.txt`。
+
+本版已通过 8 项逻辑与本机只读测试、Apple Silicon 窗口启动测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
 
 - 使用 Network、SystemConfiguration 和 getifaddrs 在本地检测，不上传地址。
 - 将 2000::/3 地址作为公网候选提示。地址存在并不能证明 VPN 绕行或实际出口 IP。
