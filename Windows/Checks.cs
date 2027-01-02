@@ -24,8 +24,10 @@ internal static class Checks
     static void Main()
     {
         Application.EnableVisualStyles();
+        using(var icon=PanelForm.EmbeddedIcon())
+            Check(icon!=null && icon.Width>0 && icon.Height>0);
         Check(Updates.NewVersion(@"{""tag_name"":""v0.10.0""}")=="0.10.0");
-        foreach(var json in new [] { @"{""tag_name"":""v0.2.2""}", @"{""tag_name"":""v0.2.1""}", @"{""tag_name"":""1.0.0-beta""}",
+        foreach(var json in new [] { @"{""tag_name"":""v0.2.3""}", @"{""tag_name"":""v0.2.2""}", @"{""tag_name"":""1.0.0-beta""}",
             @"{""tag_name"":""1.1.1"",""prerelease"":true}", @"{""tag_name"":""2.0.0"",""draft"":true}" })
             Check(Updates.NewVersion(json)==null);
         var wifi=Row("Wi-Fi","2001:db8::1",true);

@@ -87,6 +87,19 @@ internal sealed class PanelForm : Form
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int length);
     [DllImport("user32.dll")]
     static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll", EntryPoint="LoadIconW", ExactSpelling=true)]
+    static extern IntPtr LoadIcon(IntPtr module, IntPtr name);
+
+    // ExtractAssociatedIcon rejects UNC paths (including Parallels shared folders).
+    // Both Framework csc and Roslyn store /win32icon as group 32512 in the EXE.
+    internal static Icon EmbeddedIcon() {
+        const int appIconId=32512;
+        var module=Marshal.GetHINSTANCE(typeof(PanelForm).Module);
+        if (module==IntPtr.Zero || module==new IntPtr(-1)) return null;
+        var handle=LoadIcon(module,new IntPtr(appIconId));
+        // LoadIcon returns a shared handle owned by Windows.
+        return handle==IntPtr.Zero ? null : Icon.FromHandle(handle);
+    }
     readonly Dictionary<Control,Tuple<float,bool>> fonts=new Dictionary<Control,Tuple<float,bool>>();
     bool CurrentDark() {
         try { return !SystemInformation.HighContrast && Convert.ToInt32(Registry.GetValue(
@@ -154,7 +167,8 @@ internal sealed class PanelForm : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        var appIcon=EmbeddedIcon();
+        if (appIcon!=null) Icon=appIcon;
         Text = T("IPv6 检测","IPv6 Check");
         BackColor = Color.FromArgb(246,248,252);
         DoubleBuffered = true;
