@@ -6,9 +6,9 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 [下载 macOS 版（DMG）](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check-macOS.dmg) · [下载 Windows 版（EXE）](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/IPv6Check.exe) · [最新发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/latest) · [SHA-256 校验清单](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/SHA256SUMS.txt) · [MD5 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/latest/download/MD5SUMS.txt)
 
-## 0.2.1 使用说明
+## 0.2.2 使用说明
 
-- 主界面固定显示 **一键开启 IPv6** 和 **一键关闭 IPv6**。两个按钮都作用于所有可管理的物理网卡，包括未连接、没有地址或只有本地地址的网卡。VPN、虚拟网卡和无法确认身份的接口只读。
+- 主界面固定显示 **一键开启 IPv6** 和 **一键关闭 IPv6**。按钮上的数字表示这次会改变状态的网卡数，例如 **一键开启 IPv6（2 张）**。初次检测和读取失败时不显示数字。两个按钮都作用于所有可管理的物理网卡，包括未连接、没有地址或只有本地地址的网卡。VPN、虚拟网卡和无法确认身份的接口只读。
 - 一键开启会启用所有已关闭 IPv6 的物理网卡，包括此前手动关闭的网卡。一键关闭只修改当前已开启 IPv6 的物理网卡。没有网卡需要切换时，对应按钮置灰。启动应用不会自动更改网络设置。
 - 有恢复记录时，点击 **仅恢复本工具关闭的网卡** 可保留原本手动关闭的网卡状态。展开网卡仍可单独操作。
 - 连续关闭多张网卡会合并恢复记录。单独开启只清除该网卡已验证成功的记录。退出时的恢复仅处理本工具记录的网卡。
@@ -17,7 +17,7 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 ### 自动检查更新
 
-应用启动后和持续运行期间每 24 小时，后台访问 [GitHub 最新正式版本](https://github.com/mengxunlingxue/ipv6-check/releases/latest)。使用三段数字标签，例如 v0.2.1。仅发现更高版本时显示发布页链接，点击在浏览器查看，不自动下载或安装。仅推送提交或生成 Actions 构建产物不会触发新版本提示。
+应用启动后和持续运行期间每 24 小时，后台访问 [GitHub 最新正式版本](https://github.com/mengxunlingxue/ipv6-check/releases/latest)。使用三段数字标签，例如 v0.2.2。仅发现更高版本时显示发布页链接，点击在浏览器查看，不自动下载或安装。仅推送提交或生成 Actions 构建产物不会触发新版本提示。
 
 本仓库已公开，正常检查更新无需配置 GitHub 令牌。离线、遇到 API 限流或没有已发布版本时，更新检查静默失败，网络检测独立运行。如需使用可选的 `IPV6CHECK_GITHUB_TOKEN`，请使用仅限本仓库、Contents 只读的令牌，不要将其提交到仓库或打入分发包。参见 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。
 
@@ -44,13 +44,15 @@ A small bilingual utility for Windows and macOS 13+ that watches interface addre
 
 ## macOS 免安装版
 
-[下载 IPv6 Check v0.2.1](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/IPv6Check-macOS.dmg) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.1) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/SHA256SUMS.txt) · [MD5 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.1/MD5SUMS.txt)
+[下载 IPv6 Check v0.2.2](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.2/IPv6Check-macOS.dmg) · [发布说明](https://github.com/mengxunlingxue/ipv6-check/releases/tag/v0.2.2) · [SHA-256 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.2/SHA256SUMS.txt) · [MD5 校验文件](https://github.com/mengxunlingxue/ipv6-check/releases/download/v0.2.2/MD5SUMS.txt)
 
-适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。打开 `IPv6Check-macOS.dmg`，双击映像中的 `IPv6 Check.app` 即可运行，无需安装。用完退出应用，在访达中推出映像。应用和 DMG 均已使用 Developer ID Application 签名、通过 Apple 公证并附加票据。
+适用于 macOS 13 及以上版本，支持 Apple Silicon 和 Intel。打开 `IPv6Check-macOS.dmg`，双击映像中的 `IPv6 Check.app` 即可运行，无需安装。用完可点击工具栏的 **退出并推出映像**，也可以正常退出后在访达中手动推出。应用和 DMG 均已使用 Developer ID Application 签名、通过 Apple 公证并附加票据。
 
 如需校验下载文件，请将 DMG 和校验文件放在同一目录，在该目录执行 `grep '  IPv6Check-macOS\.dmg$' SHA256SUMS.txt | shasum -a 256 -c -`。如需 MD5，执行 `md5 -q IPv6Check-macOS.dmg`，与 `MD5SUMS.txt` 中对应文件名的值对照。
 
-本版已通过 11 项逻辑与本机只读测试、Apple Silicon 只读映像启动与退出测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
+只有从可识别的只读 DMG 根目录运行时才显示推出按钮。取消退出或恢复失败会保留挂载。系统若提示映像正被占用，请关闭其他使用映像的程序后在访达中手动推出。
+
+本版已通过 13 项逻辑与本机只读测试、Apple Silicon 只读映像启动与推出测试和 Gatekeeper 检查。尚未在 Intel 真机上测试，也未实测管理员授权和网卡设置变更。
 
 - 使用 Network、SystemConfiguration 和 getifaddrs 在本地检测，不上传地址。
 - 将 2000::/3 地址作为公网候选提示。地址存在并不能证明 VPN 绕行或实际出口 IP。

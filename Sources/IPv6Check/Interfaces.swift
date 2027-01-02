@@ -48,6 +48,11 @@ enum IPv6Action: Equatable {
         case .enable: return tr("一键开启 IPv6","Enable IPv6 on all")
         }
     }
+
+    func bulkLabel(targets: Set<String>?) -> String {
+        guard self != .restore, let targets else { return label }
+        return label + tr("（\(targets.count) 张）"," (\(targets.count))")
+    }
 }
 
 // Addresses and connection state affect diagnostics, never the scope of a switch.

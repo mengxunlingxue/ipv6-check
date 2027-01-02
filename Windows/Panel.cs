@@ -195,8 +195,6 @@ internal sealed class PanelForm : Form
         enable.FlatStyle=disable.FlatStyle=FlatStyle.Flat;
         enable.FlatAppearance.BorderSize=disable.FlatAppearance.BorderSize=0;
         enable.Cursor=disable.Cursor=Cursors.Hand;
-        enable.Text=T("一键开启 IPv6","Enable IPv6 on all");
-        disable.Text=T("一键关闭 IPv6","Disable IPv6 on all");
         enable.Click += async delegate { await Toggle("Enable"); };
         disable.Click += async delegate { await Toggle("Disable"); };
         restoreLink.TextAlign=ContentAlignment.MiddleCenter;
@@ -384,13 +382,18 @@ internal sealed class PanelForm : Form
         using(var shape=Rounded(0,0,button.Width,button.Height,P(9)))
             button.Region=new Region(shape);
     }
+    string TargetCount(int count) {
+        if(initial || failed) return "";
+        return T("（"+count+" 张）"," ("+count+")");
+    }
     void Render() {
         SuspendLayout();
         int offset=AutoScroll ? -AutoScrollPosition.Y : 0;
         if(offset>0) AutoScrollPosition=Point.Empty;
         warning=rows.Any(r=>r.Global);
         bool restore=saved.Count>0;
-        int enabled=rows.Count(r=>r.Enabled==true), disabled=rows.Count(r=>r.Enabled==false);
+        // Count exactly the same distinct adapter IDs that Toggle will submit.
+        int enabled=Network.Enabled(rows).Count, disabled=Network.Disabled(rows).Count;
         bool ready=!initial && !failed && !busy;
         title.BackColor=note.BackColor=initial ? Color.FromArgb(230,240,255) :
             failed || warning ? Color.FromArgb(255,243,225) : Color.FromArgb(224,247,239);
@@ -454,6 +457,8 @@ internal sealed class PanelForm : Form
             Place(feedback,12,bottom+5,440,26);
             bottom+=31;
         }
+        enable.Text=T("一键开启 IPv6","Enable IPv6 on all")+TargetCount(disabled);
+        disable.Text=T("一键关闭 IPv6","Disable IPv6 on all")+TargetCount(enabled);
         enable.Enabled=ready && disabled>0;
         disable.Enabled=ready && enabled>0;
         enable.BackColor=enable.Enabled ? blue : subdued;

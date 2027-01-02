@@ -14,12 +14,18 @@ internal static class Checks
             Addresses=new [] {IPAddress.Parse(ip)} };
     }
     static void Check(bool value) { if (!value) throw new Exception("Check failed"); }
+    static void CheckLabel(PanelForm form, string text) {
+        var button=form.Controls.OfType<Button>().Single(b=>b.Text==text);
+        var size=TextRenderer.MeasureText(button.Text,button.Font);
+        if(size.Width>button.ClientSize.Width || size.Height>button.ClientSize.Height)
+            throw new Exception("Button label does not fit: "+text);
+    }
     [STAThread]
     static void Main()
     {
         Application.EnableVisualStyles();
         Check(Updates.NewVersion(@"{""tag_name"":""v0.10.0""}")=="0.10.0");
-        foreach(var json in new [] { @"{""tag_name"":""v0.2.1""}", @"{""tag_name"":""v0.2.0""}", @"{""tag_name"":""1.0.0-beta""}",
+        foreach(var json in new [] { @"{""tag_name"":""v0.2.2""}", @"{""tag_name"":""v0.2.1""}", @"{""tag_name"":""1.0.0-beta""}",
             @"{""tag_name"":""1.1.1"",""prerelease"":true}", @"{""tag_name"":""2.0.0"",""draft"":true}" })
             Check(Updates.NewVersion(json)==null);
         var wifi=Row("Wi-Fi","2001:db8::1",true);
@@ -73,7 +79,23 @@ internal static class Checks
         Check(script.Contains(wifi.Id.ToString()) && !script.Contains("__IDS__"));
         foreach(var language in new [] {"zh-CN","en-US"}) {
             Thread.CurrentThread.CurrentUICulture=new CultureInfo(language);
-            using(var form=new PanelForm(true)) form.Preview(rows,"preview-"+language+".png");
+            bool cn=language=="zh-CN";
+            using(var form=new PanelForm(true)) {
+                CheckLabel(form,cn ? "一键开启 IPv6" : "Enable IPv6 on all");
+                CheckLabel(form,cn ? "一键关闭 IPv6" : "Disable IPv6 on all");
+                form.Preview(rows,"preview-"+language+".png");
+                CheckLabel(form,cn ? "一键开启 IPv6（0 张）" : "Enable IPv6 on all (0)");
+                CheckLabel(form,cn ? "一键关闭 IPv6（2 张）" : "Disable IPv6 on all (2)");
+                // Re-render with an unplugged adapter, a manually disabled adapter and a read-only VPN.
+                form.Preview(localOnly,"preview-targets-"+language+".png",missing);
+                CheckLabel(form,cn ? "一键开启 IPv6（1 张）" : "Enable IPv6 on all (1)");
+                CheckLabel(form,cn ? "一键关闭 IPv6（2 张）" : "Disable IPv6 on all (2)");
+            }
+            var many=Enumerable.Range(1,12).Select(i=>Row("LAN "+i,"fe80::1",true)).ToList();
+            using(var form=new PanelForm(true,1.5f,true)) {
+                form.Preview(many,"preview-many-"+language+".png");
+                CheckLabel(form,cn ? "一键关闭 IPv6（12 张）" : "Disable IPv6 on all (12)");
+            }
         }
         Thread.CurrentThread.CurrentUICulture=new CultureInfo("zh-CN");
         foreach(var scale in new []{1.25f,1.5f,2f}) {

@@ -12,6 +12,7 @@ class Base {}
         check.testScope()
         check.testSelection()
         check.testActions()
+        check.testBulkLabels()
         check.testBulkWithPendingRecovery()
         check.testScopeChanges()
         check.testUnmanagedAdapters()
@@ -19,8 +20,9 @@ class Base {}
         check.testPartialRestore()
         check.testSingleAdapter()
         check.testReleaseComparison()
+        try check.testPortableImage()
         try check.testReadOnlyScan()
-        print("11 checks passed")
+        print("13 checks passed")
     }
 }
 #endif
@@ -66,6 +68,21 @@ final class Check: Base {
         let same = ActionPlan([off],recorded:["en0"])
         assert(same.permits(.enable,ids:["en0"],single:false))
         assert(same.permits(.restore,ids:["en0"],single:false))
+    }
+
+    func testBulkLabels() {
+        let mixed = ActionPlan([off,active,row("en3",enabled:true),row("utun0",enabled:true),
+                                row("en4",enabled:false,hardware:false)],recorded:["missing"])
+        assert(IPv6Action.enable.bulkLabel(targets:mixed.targets(.enable)) ==
+               tr("一键开启 IPv6（1 张）","Enable IPv6 on all (1)"))
+        assert(IPv6Action.disable.bulkLabel(targets:mixed.targets(.disable)) ==
+               tr("一键关闭 IPv6（2 张）","Disable IPv6 on all (2)"))
+        let empty = ActionPlan([],recorded:[])
+        for action: IPv6Action in [.enable,.disable] {
+            assert(action.bulkLabel(targets:empty.targets(action)) == action.label + tr("（0 张）"," (0)"))
+            assert(action.bulkLabel(targets:nil) == action.label)
+        }
+        assert(IPv6Action.restore.bulkLabel(targets:mixed.targets(.restore)) == IPv6Action.restore.label)
     }
 
     func testBulkWithPendingRecovery() {
@@ -153,6 +170,26 @@ final class Check: Base {
         assert(release("1.0.0") == "1.0.0")
         for tag in ["0.2.0","v0.1.8","0.3","v1.0.0-beta","1..0","foo"] { assert(release(tag)==nil) }
         assert(release("v2.0.0",draft:true)==nil && release("1.0.0",beta:true)==nil)
+    }
+    func testPortableImage() throws {
+        let mount = "/Volumes/IPv6 Check 1"
+        let app = URL(fileURLWithPath:mount + "/IPv6 Check.app")
+        func info(_ paths:[String], writable:Bool = false) throws -> Data {
+            let entities = [["dev-entry":"/dev/disk10"]] + paths.map { ["mount-point":$0] }
+            let image:[String:Any] = ["writeable":writable,"system-entities":entities]
+            return try PropertyListSerialization.data(fromPropertyList:["images":[image]],format:.xml,options:0)
+        }
+        let valid = try info([mount])
+        let otherCopy = try info(["/Volumes/IPv6 Check"])
+        let writable = try info([mount],writable:true)
+        let multiple = try info([mount,"/Volumes/Other"])
+        assert(PortableImage.matches(app:app,info:valid))
+        assert(!PortableImage.matches(app:app,info:otherCopy))
+        assert(!PortableImage.matches(app:app,info:writable))
+        assert(!PortableImage.matches(app:app,info:multiple))
+        assert(!PortableImage.matches(app:app,info:Data()))
+        assert(!PortableImage.matches(app:URL(fileURLWithPath:"/Applications/IPv6 Check.app"),info:valid))
+        assert(!PortableImage.matches(app:URL(fileURLWithPath:mount + "/Other.app"),info:valid))
     }
     func testReadOnlyScan() throws { _ = try Settings.scan() }
 }

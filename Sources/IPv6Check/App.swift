@@ -2,14 +2,39 @@ import SwiftUI
 import Network
 import SystemConfiguration
 
-final class Delegate: NSObject, NSApplicationDelegate {
+final class Delegate: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published private(set) var image: PortableImage?
+    private var ejectOnExit: PortableImage?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        DispatchQueue.global(qos:.userInitiated).async {
+            let mounted = PortableImage.current()
+            DispatchQueue.main.async { self.image = mounted }
+        }
+    }
+    func quitAndEject() {
+        guard !Monitor.applying, let image else { return }
+        ejectOnExit = image
+        NSApp.terminate(nil)
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        do { try ejectOnExit?.ejectAfterExit() }
+        catch { Diagnostics.log.error("Unable to schedule disk image ejection") }
+    }
+    private func cancelQuit() -> NSApplication.TerminateReply {
+        ejectOnExit = nil
+        return .terminateCancel
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if Monitor.applying { return .terminateCancel }
+        if Monitor.applying { return cancelQuit() }
         guard !Settings.saved.isEmpty else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = tr("退出前恢复 IPv6？","Restore IPv6 before quitting?")
-        alert.informativeText = tr("直接退出将保留更改，可重新打开应用恢复。","If you quit without restoring, reopen the app to restore later.")
+        alert.informativeText = ejectOnExit == nil
+            ? tr("直接退出将保留更改，可重新打开应用恢复。","If you quit without restoring, reopen the app to restore later.")
+            : tr("退出后将推出映像。直接退出会保留更改，之后可重新打开 DMG 恢复。",
+                 "The disk image will eject after quitting. If you keep your changes, reopen the DMG to restore later.")
         alert.addButton(withTitle:tr("恢复并退出","Restore and quit"))
         alert.addButton(withTitle:tr("取消","Cancel"))
         alert.addButton(withTitle:tr("直接退出","Quit without restoring"))
@@ -24,6 +49,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                     switch result {
                     case .success: sender.reply(toApplicationShouldTerminate:true)
                     case .failure(let error):
+                        self.ejectOnExit = nil
                         sender.reply(toApplicationShouldTerminate:false)
                         NSAlert(error:error).runModal()
                     }
@@ -31,7 +57,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             }
             return .terminateLater
         case .alertThirdButtonReturn: return .terminateNow
-        default: return .terminateCancel
+        default: return cancelQuit()
         }
     }
 }
@@ -39,7 +65,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 @main struct IPv6Check: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     var body: some Scene {
-        Window(tr("IPv6 检测","IPv6 Check"), id:"main") { Panel() }
+        Window(tr("IPv6 检测","IPv6 Check"), id:"main") { Panel().environmentObject(delegate) }
             .windowResizability(.contentSize)
     }
 }
@@ -112,8 +138,8 @@ final class Monitor: ObservableObject {
     }
     var plan: ActionPlan { ActionPlan(rows,recorded:saved) }
 
-    func perform(_ action: IPv6Action, adapter: Adapter? = nil) {
-        let ids = adapter.map { Set([$0.id]) } ?? plan.targets(action)
+    func perform(_ action: IPv6Action, adapter: Adapter? = nil, displayedTargets: Set<String>? = nil) {
+        let ids = adapter.map { Set([$0.id]) } ?? displayedTargets ?? plan.targets(action)
         let single = adapter != nil
         guard !Self.applying, !loading, !failed, plan.permits(action,ids:ids,single:single) else { return }
         clearSuccess?.cancel()
@@ -159,6 +185,7 @@ final class Monitor: ObservableObject {
 }
 
 struct Panel: View {
+    @EnvironmentObject private var delegate: Delegate
     @StateObject private var model = Monitor()
     var warning: Bool { model.failed || model.rows.contains(where: \.hasGlobal) }
     var restore: Bool { !model.saved.isEmpty }
@@ -197,11 +224,14 @@ struct Panel: View {
         return tr("网络变化时会自动检测。","Network changes trigger a new check.")
     }
     private func actionButton(_ action: IPv6Action) -> some View {
-        Button { model.perform(action) } label: {
-            Text(action.label).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+        // Use the displayed set for validation if a scan finishes just before the click.
+        let targets = model.loading || model.failed ? nil : model.plan.targets(action)
+        return Button { model.perform(action,displayedTargets:targets) } label: {
+            Text(action.bulkLabel(targets:targets)).font(.headline).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth:.infinity,minHeight:28)
         }
-        .disabled(model.plan.targets(action).isEmpty)
+        .disabled(targets?.isEmpty ?? true)
     }
     var body: some View {
         VStack(spacing:14) {
@@ -281,7 +311,17 @@ struct Panel: View {
                 do { try await Task.sleep(nanoseconds:86_400_000_000_000) } catch { break }
             }
         }
-        .toolbar { Button { model.help=true } label:{ Image(systemName:"questionmark.circle") } }
+        .toolbar {
+            if delegate.image != nil {
+                Button { delegate.quitAndEject() } label: {
+                    Label(tr("退出并推出映像","Quit and Eject"),systemImage:"eject")
+                        .labelStyle(.titleAndIcon)
+                }
+                .disabled(model.progress != nil)
+                .help(tr("退出 IPv6 检测并推出当前磁盘映像","Quit IPv6 Check and eject this disk image"))
+            }
+            Button { model.help=true } label:{ Image(systemName:"questionmark.circle") }
+        }
         .alert(tr("关于 IPv6 检测","About IPv6 Check"),isPresented:$model.help) {
             Button(tr("知道了","OK")) {}
         } message: { Text(tr("检测地址不能确认流量是否泄露。一键开关作用于所有可管理的物理网卡。开启会包括手动关闭的网卡，恢复只处理本工具关闭的服务。","An address alone does not prove a leak. Both controls apply to all manageable physical adapters. Enable includes manually disabled adapters. Restore only affects services changed by this app.")) }
